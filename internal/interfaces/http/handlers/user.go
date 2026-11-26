@@ -236,7 +236,7 @@ func (h *UserHandler) ListUsersPage(w http.ResponseWriter, r *http.Request) {
 	pageURL := func(p int) string {
 		v := r.URL.Query()
 		v.Set("page", strconv.Itoa(p))
-		return "/users?" + v.Encode()
+		return "/vacations/users?" + v.Encode()
 	}
 	prevURL, nextURL := "", ""
 	if result.Page > 1 {

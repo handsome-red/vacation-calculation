@@ -92,7 +92,22 @@ func (h *Handler) Handle(ctx context.Context, cmd Command, caller auth.Caller) (
 	newVacations := make([]*vacation.Vacation, 0, len(plan.Allocations))
 	ids := make([]string, 0, len(plan.Allocations))
 	for _, a := range plan.Allocations {
-		v, err := vacation.NewVacation(vacation.NewVacationID(), userID, a.Kind, a.Start, a.End, a.WorkYearStart, now)
+		vacationPeriod, err := vacation.NewPeriod(a.Start, a.End) // подставьте ваши переменные дат из transfer_vacation
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", vacation.ErrInvalidInput, err)
+		}
+
+		workYearPeriod, err := vacation.NewPeriod(a.WorkYearStart, a.WorkYearEnd)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", vacation.ErrInvalidInput, err)
+		}
+		v, err := vacation.NewVacation(
+			vacationID,
+			userID,
+			a.Kind,
+			vacationPeriod,
+			workYearPeriod,
+		)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", vacation.ErrInvalidInput, err)
 		}

@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/handsome-red/vacation-calculation/internal/domain/date"
@@ -10,6 +11,12 @@ import (
 	"github.com/handsome-red/vacation-calculation/internal/domain/vacation"
 	"github.com/jmoiron/sqlx"
 )
+
+const selectVacationColumns = `
+	id, user_id, start_date, end_date, kind,
+	work_year_start, work_year_end,
+	transferred_from, status, created_at, updated_at
+`
 
 type vacationRepository struct {
 	db *sqlx.DB
@@ -24,21 +31,23 @@ func NewVacationRepository(db *sqlx.DB) *vacationRepository {
 func (r *vacationRepository) Save(ctx context.Context, v *vacation.Vacation) error {
 	const q = `
 		INSERT INTO vacations (
-			id, user_id, start_date, end_date, kind, work_year_start,
+			id, user_id, start_date, end_date, kind,
+			work_year_start, work_year_end,
 			transferred_from, status, created_at, updated_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
 				strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
 				strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 		ON CONFLICT (id) DO UPDATE SET
-			user_id         = EXCLUDED.user_id,
-			start_date      = EXCLUDED.start_date,
-			end_date        = EXCLUDED.end_date,
-			kind            = EXCLUDED.kind,
-			work_year_start = EXCLUDED.work_year_start,
+			user_id          = EXCLUDED.user_id,
+			start_date       = EXCLUDED.start_date,
+			end_date         = EXCLUDED.end_date,
+			kind             = EXCLUDED.kind,
+			work_year_start  = EXCLUDED.work_year_start,
+			work_year_end    = EXCLUDED.work_year_end,
 			transferred_from = EXCLUDED.transferred_from,
-			status         = EXCLUDED.status,
-			updated_at      = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+			status           = EXCLUDED.status,
+			updated_at       = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 	`
 
 	_, err := r.db.ExecContext(
@@ -50,6 +59,7 @@ func (r *vacationRepository) Save(ctx context.Context, v *vacation.Vacation) err
 		v.EndDate().ISO(),
 		string(v.Kind()),
 		v.WorkYearStart().ISO(),
+		v.WorkYearEnd().ISO(),
 		nullableID(v.TransferredFrom()),
 		v.Status().ISO(),
 	)
@@ -60,25 +70,24 @@ func (r *vacationRepository) Save(ctx context.Context, v *vacation.Vacation) err
 	return nil
 }
 
-func nullableID(id vacation.VacationID) sql.NullString {
-	if id.IsZero() {
+func nullableID(id *vacation.VacationID) sql.NullString {
+	if id == nil || id.IsZero() {
 		return sql.NullString{}
 	}
 	return sql.NullString{String: id.String(), Valid: true}
 }
 
 func (r *vacationRepository) FindByID(ctx context.Context, userID user.UserID, id vacation.VacationID) (*vacation.Vacation, error) {
-	const q = `
-		SELECT id, user_id, start_date, end_date, kind, work_year_start, transferred_from, status, created_at, updated_at
-			FROM vacations
-			WHERE user_id = ? AND id = ?
-			LIMIT 1
+	const q = `SELECT ` + selectVacationColumns + `
+		FROM vacations
+		WHERE user_id = ? AND id = ?
+		LIMIT 1
 	`
 
 	var row vacationRow
 	if err := r.db.GetContext(ctx, &row, q, userID.String(), id.String()); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("vacation not found")
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, vacation.ErrVacationNotFound
 		}
 		return nil, fmt.Errorf("find vacation by id: %w", err)
 	}
@@ -116,8 +125,7 @@ func (r *vacationRepository) Delete(ctx context.Context, userID user.UserID, id 
 }
 
 func (r *vacationRepository) FindByUserID(ctx context.Context, userID user.UserID) ([]*vacation.Vacation, error) {
-	const q = `
-		SELECT id, user_id, start_date, end_date, kind, work_year_start, transferred_from, status, created_at, updated_at
+	const q = `SELECT ` + selectVacationColumns + `
 		FROM vacations
 		WHERE user_id = ?
 		ORDER BY start_date
@@ -128,21 +136,11 @@ func (r *vacationRepository) FindByUserID(ctx context.Context, userID user.UserI
 		return nil, fmt.Errorf("find vacations by user: %w", err)
 	}
 
-	result := make([]*vacation.Vacation, 0, len(rows))
-	for _, row := range rows {
-		v, err := row.toDomain()
-		if err != nil {
-			return nil, fmt.Errorf("vacation row %q: %w", row.ID, err)
-		}
-		result = append(result, v)
-	}
-
-	return result, nil
+	return rowsToDomain(rows)
 }
 
 func (r *vacationRepository) FindApprovedEndingFrom(ctx context.Context, from date.Date) ([]*vacation.Vacation, error) {
-	const q = `
-		SELECT id, user_id, start_date, end_date, kind, work_year_start, transferred_from, status, created_at, updated_at
+	const q = `SELECT ` + selectVacationColumns + `
 		FROM vacations
 		WHERE status = 'APPROVED' AND end_date >= ?
 		ORDER BY user_id, start_date
@@ -153,15 +151,7 @@ func (r *vacationRepository) FindApprovedEndingFrom(ctx context.Context, from da
 		return nil, fmt.Errorf("find approved vacations: %w", err)
 	}
 
-	result := make([]*vacation.Vacation, 0, len(rows))
-	for _, row := range rows {
-		v, err := row.toDomain()
-		if err != nil {
-			return nil, fmt.Errorf("vacation row %q: %w", row.ID, err)
-		}
-		result = append(result, v)
-	}
-	return result, nil
+	return rowsToDomain(rows)
 }
 
 func (r *vacationRepository) FindByUserIDInRange(
@@ -169,14 +159,13 @@ func (r *vacationRepository) FindByUserIDInRange(
 	userID user.UserID,
 	from, to date.Date,
 ) ([]*vacation.Vacation, error) {
-	const q = `
-        SELECT id, user_id, start_date, end_date, kind, work_year_start, transferred_from, status, created_at, updated_at
-        FROM vacations
-        WHERE user_id = ?
-          AND end_date   >= ?
-          AND start_date <= ?
-        ORDER BY start_date
-    `
+	const q = `SELECT ` + selectVacationColumns + `
+		FROM vacations
+		WHERE user_id = ?
+		  AND end_date   >= ?
+		  AND start_date <= ?
+		ORDER BY start_date
+	`
 
 	var rows []vacationRow
 	if err := r.db.SelectContext(ctx, &rows, q,
@@ -187,6 +176,10 @@ func (r *vacationRepository) FindByUserIDInRange(
 		return nil, fmt.Errorf("find vacations by user in range: %w", err)
 	}
 
+	return rowsToDomain(rows)
+}
+
+func rowsToDomain(rows []vacationRow) ([]*vacation.Vacation, error) {
 	result := make([]*vacation.Vacation, 0, len(rows))
 	for _, row := range rows {
 		v, err := row.toDomain()

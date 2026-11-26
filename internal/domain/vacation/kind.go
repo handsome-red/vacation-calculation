@@ -18,11 +18,18 @@ const (
 
 func NewKind(s string) (Kind, error) {
 	k := Kind(s)
+	if !k.IsValid() {
+		return "", fmt.Errorf("Unknown kind")
+	}
+	return k, nil
+}
+
+func (k Kind) IsValid() bool {
 	switch k {
 	case KindBase, KindSeniority, KindIrregular, KindUnpaid:
-		return k, nil
+		return true
 	default:
-		return "", fmt.Errorf("Unknown kind")
+		return false
 	}
 }
 

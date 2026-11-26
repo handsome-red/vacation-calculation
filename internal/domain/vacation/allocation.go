@@ -78,6 +78,7 @@ func (b YearBalance) Total() int {
 type Allocation struct {
 	Kind          Kind
 	WorkYearStart date.Date
+	WorkYearEnd   date.Date
 	Start         date.Date
 	End           date.Date
 	Days          int
