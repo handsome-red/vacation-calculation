@@ -87,6 +87,7 @@ func auditActions(vacations ports.VacationRepository) []authmiddleware.AuditActi
 				}
 				return s
 			}},
+		{Method: http.MethodPost, Pattern: "/vacations/users/{id}/balances/{yearStart}", Action: "Изменены остатки дней отпуска"},
 	}
 }
 

@@ -66,20 +66,19 @@ func (h *BalanceHandler) Update(w http.ResponseWriter, r *http.Request) {
 		BaseDays:        parseInt(r.FormValue("base_days")),
 		SeniorityDays:   parseInt(r.FormValue("seniority_days")),
 		IrregularDays:   parseInt(r.FormValue("irregular_days")),
-		CarryoverDays:   parseInt(r.FormValue("carryover_days")),
 	}
 
 	err := h.update.Handle(r.Context(), cmd)
 	if err == nil {
-		caller, _ := authmiddleware.CallerFromContext(r.Context())
-		var callerName string
-		if caller.ID != "" {
-			callerName = caller.Initials()
+		admin, ok := authmiddleware.UserFromContext(r.Context())
+		var adminName string
+		if ok && admin != nil {
+			adminName = admin.LastName() + " " + admin.FirstName()
 		}
 		h.logger.Info(r.Context(), "vacation balance updated",
 			"user_id", id,
 			"work_year_start", yearStart,
-			"admin_caller", callerName,
+			"admin_name", adminName,
 		)
 		http.Redirect(w, r, "/vacations/users/"+id+"/balances/"+yearStart, http.StatusSeeOther)
 		return

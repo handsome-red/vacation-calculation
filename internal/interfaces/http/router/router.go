@@ -35,6 +35,7 @@ type Router struct {
 	calendarHandler     *handlers.CalendarHandler
 	auditHandler        *handlers.AuditHandler
 	discrepancies       *handlers.DiscrepanciesHandler
+	balanceHandler      *handlers.BalanceHandler
 	auditor             *authmiddleware.Auditor
 }
 
@@ -121,6 +122,12 @@ func NewRouter(
 	)
 	r.auditHandler = handlers.NewAuditHandler(container.ListAuditUseCase, templates, logger)
 	r.discrepancies = handlers.NewDiscrepanciesHandler(container.ListDiscrepanciesUseCase, templates, logger)
+	r.balanceHandler = handlers.NewBalanceHandler(
+		container.UpdateVacationBalance,
+		container.UpdateVacationBalance,
+		templates,
+		logger,
+	)
 	r.auditor = authmiddleware.NewAuditor(container.UserRepo, container.AuditRepo, logger, auditActions(container.VacationRepo))
 
 	return r, nil
@@ -188,6 +195,8 @@ func (r *Router) registerPublic(mux chi.Router) {
 		private.With(managerOf).Post("/users/{id}/edit", r.userHandler.UpdateUser)
 		private.With(managerOf).Get("/users/{id}/work-years", r.workYearHandler.Page)
 		private.With(managerOf).Post("/users/{id}/work-years/{number}", r.workYearHandler.Set)
+		private.With(managerOf).Get("/users/{id}/balances/{yearStart}", r.balanceHandler.Page)
+		private.With(managerOf).Post("/users/{id}/balances/{yearStart}", r.balanceHandler.Update)
 		private.With(managerOf).Get("/users/{id}/history", r.auditHandler.UserPage)
 		private.Get("/calendar", r.calendarHandler.GetCalendarPage)
 	})

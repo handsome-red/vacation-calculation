@@ -72,7 +72,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) error {
 	}
 
 	// Валидация: дни не могут быть отрицательными.
-	if cmd.BaseDays < 0 || cmd.SeniorityDays < 0 || cmd.IrregularDays < 0 || cmd.CarryoverDays < 0 {
+	if cmd.BaseDays < 0 || cmd.SeniorityDays < 0 || cmd.IrregularDays < 0 {
 		return invalid("остатки дней не могут быть отрицательными")
 	}
 
@@ -127,15 +127,16 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) error {
 
 // ViewDTO возвращает данные для отображения страницы редактирования баланса.
 type ViewDTO struct {
-	UserID          string
-	UserFullName    string
-	WorkYearStart   string // YYYY-MM-DD
-	WorkYearEnd     string // YYYY-MM-DD
-	BaseRemaining   int
-	SeniorityDays   int
-	IrregularDays   int
-	CarryoverDays   int
-	HasRecord       bool // true, если запись о балансе уже существует в БД
+UserID          string
+UserFullName    string
+WorkYearStart   string // YYYY-MM-DD
+WorkYearEnd     string // YYYY-MM-DD
+BaseRemaining   int
+SeniorityDays   int
+IrregularDays   int
+CarryoverDays   int
+HasRecord       bool // true, если запись о балансе уже существует в БД
+Error           string // сообщение об ошибке валидации
 }
 
 // GetForEdit запрашивает текущий баланс сотрудника за рабочий год для отображения в форме.
