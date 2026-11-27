@@ -44,7 +44,7 @@ func TestLateUses(t *testing.T) {
 	inTime, _ := NewVacation(NewVacationID(), uid, KindBase, ymd(2026, time.February, 1), ymd(2026, time.February, 14), ymd(2024, time.March, 10), time.Now())
 	late, _ := NewVacation(NewVacationID(), uid, KindBase, ymd(2026, time.March, 1), ymd(2026, time.March, 14), ymd(2024, time.March, 10), time.Now())
 
-	got := LateUses([]*Vacation{inTime, late}, stats)
+	got := LateUses([]*Vacation{inTime, late}, stats, ymd(2026, time.March, 1))
 	if len(got) != 1 || got[0].Start != ymd(2026, time.March, 1) || got[0].Deadline != ymd(2026, time.March, 9) {
 		t.Fatalf("got %+v, want one late use from 01.03.2026", got)
 	}

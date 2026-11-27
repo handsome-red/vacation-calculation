@@ -17,6 +17,7 @@ import (
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/user/register_user"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/user/set_work_year"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/user/update_user"
+	"github.com/handsome-red/vacation-calculation/internal/application/commands/user/update_vacation_balance"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/approve_vacation"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/change_status"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/create_vacations"
@@ -97,6 +98,12 @@ type Container struct {
 	GetVacationFormUseCase  *get_vacation_form.Handler
 	ExportReportUseCase     *export_report.Handler
 
+	// VacationBalanceRepository — фактические остатки дней отпуска по рабочим годам.
+	// Позволяет не заполнять все рабочие годы от найма — только те, где остались
+	// неотгулянные дни. Если записи в БД нет, остаток считается автоматически:
+	// норма − OpeningUsage − UsedVacations.
+	VacationBalanceRepo ports.VacationBalanceRepository
+
 	// Use Cases - Queries (User)
 	GetUserUseCase            *get_user.Handler
 	ListUsersUseCase          *list_users.Handler
@@ -117,6 +124,9 @@ type Container struct {
 
 	// Use Cases - Commands (Shift)
 	CreateShiftUseCase *create_shift.Handler
+
+	// Ручное изменение остатков дней отпуска администратором.
+	UpdateVacationBalance   *update_vacation_balance.Handler
 
 	// Use Cases - Queries (Shift)
 	ShiftFormUseCase *shift_form.Handler
@@ -141,6 +151,7 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 	var vacationRepo ports.VacationRepository = sqlite.NewVacationRepository(db)
 	var calendarDayRepo ports.CalendarDayRepository = sqlite.NewCalendarDayRepository(db)
 	var transferRepo ports.TransferRepository = sqlite.NewTransferRepository(db)
+	var balanceRepo ports.VacationBalanceRepository = sqlite.NewVacationBalanceRepository(db)
 
 	var exporter ports.ReportExporter = excel.NewReportExporter()
 
@@ -156,10 +167,11 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 
 	bootstrapAdminUseCase := bootstrap_admin.NewHandler(userRepo, registerUserUseCase)
 
-	leaveService := leavecalc.NewService(userRepo, vacationRepo, shiftRepo, calendarDayRepo, openingRepo, workYearRepo, wc)
+	leaveService := leavecalc.NewService(userRepo, vacationRepo, shiftRepo, calendarDayRepo, openingRepo, workYearRepo, balanceRepo, wc)
 	workYearsUseCase := work_years.NewHandler(userRepo, leaveService)
 	setWorkYearUseCase := set_work_year.NewHandler(userRepo, workYearRepo, leaveService)
 	freezeWorkYearsUseCase := freeze_work_years.NewHandler(userRepo, leaveService, log)
+	updateVacationBalanceUseCase := update_vacation_balance.NewHandler(balanceRepo, workYearRepo, userRepo, log)
 
 	getUserUseCase := get_user.NewHandler(userRepo, leaveService, wc, log)
 	getScheduleUseCase := get_schedule.NewHandler(userRepo, districtRepo, departmentRepo, leaveService)
@@ -238,6 +250,7 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 		WorkYearsUseCase:       workYearsUseCase,
 		SetWorkYearUseCase:     setWorkYearUseCase,
 		FreezeWorkYearsUseCase: freezeWorkYearsUseCase,
+		UpdateVacationBalance:    updateVacationBalanceUseCase,
 		UserEditFormUseCase:    userEditFormUseCase,
 		// Use Cases - Queries
 		GetUserUseCase:              getUserUseCase,

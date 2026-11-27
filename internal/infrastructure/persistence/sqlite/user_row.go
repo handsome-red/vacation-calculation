@@ -34,51 +34,75 @@ type userRow struct {
 func (r *userRow) toDomain() (*user.User, error) {
 	id, err := uuid.Parse(r.ID)
 	if err != nil {
-		return nil, fmt.Errorf("invalid user ID: %w", err)
+		return nil, fmt.Errorf("corrupted data: invalid user ID %q: %w", r.ID, err)
 	}
 	userID, err := user.NewUserID(id)
 	if err != nil {
-		return nil, fmt.Errorf("invalid user ID: %w", err)
+		return nil, fmt.Errorf("corrupted data: invalid user ID %q: %w", r.ID, err)
 	}
 
 	status, err := user.NewStatus(r.Status)
 	if err != nil {
-		return nil, fmt.Errorf("invalid status: %w", err)
+		return nil, fmt.Errorf(
+			"corrupted data for user %q: invalid status value %q (%v)",
+			r.ID, r.Status, err,
+		)
 	}
 
 	email, err := user.NewEmail(r.Email)
 	if err != nil {
-		return nil, fmt.Errorf("invalid email: %w", err)
+		return nil, fmt.Errorf(
+			"corrupted data for user %q: invalid email %q (%v)",
+			r.ID, r.Email, err,
+		)
 	}
 
 	birthDate, err := user.NewBirthDate(r.BirthDate)
 	if err != nil {
-		return nil, fmt.Errorf("invalid birth_date: %w", err)
+		return nil, fmt.Errorf(
+			"corrupted data for user %q: invalid birth_date %q (%v)",
+			r.ID, r.BirthDate, err,
+		)
 	}
 
 	position, err := user.NewPosition(r.Position)
 	if err != nil {
-		return nil, fmt.Errorf("invalid position: %w", err)
+		return nil, fmt.Errorf(
+			"corrupted data for user %q: invalid position %q (%v)",
+			r.ID, r.Position, err,
+		)
 	}
 
 	hiredAt, err := user.NewHiredDate(r.HiredAt)
 	if err != nil {
-		return nil, fmt.Errorf("invalid hired_at: %w", err)
+		return nil, fmt.Errorf(
+			"corrupted data for user %q: invalid hired_at %q (%v)",
+			r.ID, r.HiredAt, err,
+		)
 	}
 
 	workdayDuration, err := user.NewWorkdayDuration(r.WorkdayDuration)
 	if err != nil {
-		return nil, fmt.Errorf("invalid workday_duration: %w", err)
+		return nil, fmt.Errorf(
+			"corrupted data for user %q: invalid workday_duration %d (%v)",
+			r.ID, r.WorkdayDuration, err,
+		)
 	}
 
 	createdAt, err := parseSQLiteTime(r.CreatedAt)
 	if err != nil {
-		return nil, fmt.Errorf("invalid created_at: %w", err)
+		return nil, fmt.Errorf(
+			"corrupted data for user %q: invalid created_at %q: %w",
+			r.ID, r.CreatedAt, err,
+		)
 	}
 
 	updatedAt, err := parseSQLiteTime(r.UpdatedAt)
 	if err != nil {
-		return nil, fmt.Errorf("invalid updated_at: %w", err)
+		return nil, fmt.Errorf(
+			"corrupted data for user %q: invalid updated_at %q: %w",
+			r.ID, r.UpdatedAt, err,
+		)
 	}
 
 	department := user.Department{

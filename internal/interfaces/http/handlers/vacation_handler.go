@@ -23,7 +23,6 @@ import (
 	"github.com/handsome-red/vacation-calculation/internal/domain/user"
 	"github.com/handsome-red/vacation-calculation/internal/domain/vacation"
 	"github.com/handsome-red/vacation-calculation/internal/interfaces/http/middleware"
-	authmiddleware "github.com/handsome-red/vacation-calculation/internal/interfaces/http/middleware"
 )
 
 type quotaDTO struct {
@@ -283,7 +282,7 @@ func (h *VacationHandler) VacationLimit(w http.ResponseWriter, r *http.Request) 
 // Маршруты под RequireSelfOrManager пускают к чужим данным только тех, кто ими
 // управляет; к своим — всех, тогда права зависят от теротделов самого смотрящего.
 func managesTarget(r *http.Request, targetID string) bool {
-	u, ok := authmiddleware.UserFromContext(r.Context())
+	u, ok := middleware.UserFromContext(r.Context())
 	if !ok || u == nil {
 		return false
 	}
@@ -388,7 +387,7 @@ func (h *VacationHandler) ApproveVacation(w http.ResponseWriter, r *http.Request
 	}
 
 	h.logger.Info(r.Context(), "vacation approved successfully")
-	redirectURL := "/api/v1/users/" + userID + "/vacations"
+	redirectURL := "/schedule"
 	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
 }
 
@@ -412,29 +411,34 @@ func (h *VacationHandler) ChangeVacationStatus(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	http.Redirect(w, r, "/vacations/api/v1/users/"+cmd.UserID+"/vacations", http.StatusSeeOther)
+	http.Redirect(w, r, "/schedule", http.StatusSeeOther)
 }
 
 func (h *VacationHandler) ExportReport(w http.ResponseWriter, r *http.Request) {
 	year := r.URL.Query().Get("year")
-
 	if year == "" {
 		http.Error(w, "не указан год", http.StatusBadRequest)
 		return
 	}
-
-	data, err := h.exportReportUseCase.Handle(r.Context(), export_report.Query{
-		Year:         0,
-		DistrictCode: "",
-	})
-	if err != nil {
-		h.logger.Info(r.Context(), "export vacation repor", "error", err)
-		http.Error(w, "не удалось сформировать отчёт", http.StatusInternalServerError)
+	var yr int
+	if _, err := fmt.Sscanf(year, "%04d", &yr); err != nil || yr == 0 {
+		http.Error(w, "некорректный год", http.StatusBadRequest)
 		return
 	}
 
-	// TODO
-	_ = data
+	data, err := h.exportReportUseCase.Handle(r.Context(), export_report.Query{
+		Year:         yr,
+		DistrictCode: r.URL.Query().Get("district"),
+	})
+	if err != nil {
+		h.logger.Error(r.Context(), "export vacation report failed", "error", err)
+		http.Error(w, RenderErrorText(err), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	w.Header().Set("Content-Disposition", `attachment; filename="vacations_` + year + `.xlsx"`)
+	_, _ = w.Write(data)
 }
 
 // DeleteVacation удаляет запись отпуска из базы (ошибочно внесённую). В журнал
@@ -453,5 +457,5 @@ func (h *VacationHandler) DeleteVacation(w http.ResponseWriter, r *http.Request)
 	}
 	middleware.AuditDetail(r.Context(), fmt.Sprintf("%s, %s–%s, статус: %s", v.Kind().Label(),
 		v.StartDate().Time().Format("02.01.2006"), v.EndDate().Time().Format("02.01.2006"), v.Status().String()))
-	http.Redirect(w, r, "/vacations/api/v1/users/"+cmd.UserID+"/vacations", http.StatusSeeOther)
+	http.Redirect(w, r, "/schedule", http.StatusSeeOther)
 }

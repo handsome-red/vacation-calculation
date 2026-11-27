@@ -124,7 +124,7 @@ func main() {
 		districts:   districts,
 		opening:     opening,
 		register:    register_user.NewHandler(users, districts, passwordHasher, noopLogger{}),
-		leave:       leavecalc.NewService(users, vacations, sqlite.NewShiftRepository(db), sqlite.NewCalendarDayRepository(db), opening, sqlite.NewWorkYearRepository(db), vacation.NewWorkYearCalculator()),
+		leave:       leavecalc.NewService(users, vacations, sqlite.NewShiftRepository(db), sqlite.NewCalendarDayRepository(db), opening, sqlite.NewWorkYearRepository(db), sqlite.NewVacationBalanceRepository(db), vacation.NewWorkYearCalculator()),
 		report:      report,
 	}
 	for _, e := range employees {

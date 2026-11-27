@@ -59,7 +59,7 @@ func NewRouter(
 	sessions := authmiddleware.NewAuthMiddleware(container.UserRepo, container.SessionRepo)
 	r.authMW = sessions.Require
 	r.sessions = sessions
-	r.loginHandler = handlers.NewLoginHandler(container.LoginUseCase, sessions, authmiddleware.NewLoginLimiter(), templates)
+	r.loginHandler = handlers.NewLoginHandler(container.LoginUseCase, sessions, authmiddleware.NewLoginLimiter(), templates, logger)
 	r.homeHandler = handlers.NewHomeHandler(templates)
 	r.registrationHandler = handlers.NewRegistrationHandler(
 		container.RegisterUserUseCase,
@@ -164,7 +164,8 @@ func (r *Router) registerPublic(mux chi.Router) {
 	// Static files
 	staticFS, err := fs.Sub(web.FS, "static")
 	if err != nil {
-		panic("router: static fs: " + err.Error())
+		fmt.Println("router: static fs error:", err)
+		return
 	}
 	mux.Handle("/static/*", http.StripPrefix("/vacations/static/", http.FileServer(http.FS(staticFS))))
 

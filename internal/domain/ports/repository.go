@@ -163,3 +163,18 @@ type AuthRepository interface {
 	FindByEmail(ctx context.Context, email auth.Email) (*auth.AuthUser, error)
 	Save(ctx context.Context, u *auth.AuthUser) error
 }
+
+// VacationBalanceRepository — фактические остатки дней отпуска по рабочим годам.
+// Позволяет не заполнять все рабочие годы от найма — только те, где остались
+// неотгулянные дни. Если записи в БД нет, остаток считается автоматически:
+// норма − OpeningUsage − UsedVacations.
+type VacationBalanceRepository interface {
+	// GetByUserIDAndYearStart возвращает остаток для сотрудника за указанный рабочий год.
+	GetByUserIDAndYearStart(ctx context.Context, userID user.UserID, yearStart date.Date) (*vacation.Balance, error)
+	// Upsert сохраняет (создаёт или обновляет) остаток днями отпусков.
+	Upsert(ctx context.Context, balance vacation.Balance) error
+	// ListByUserID возвращает все остатки для сотрудника.
+	ListByUserID(ctx context.Context, userID user.UserID) ([]vacation.Balance, error)
+	// DeleteByUserID удаляет все остатки сотрудника (каскадно через FK).
+	DeleteByUserID(ctx context.Context, userID user.UserID) error
+}

@@ -24,8 +24,12 @@ type CarryoverWarning struct {
 	Expired  bool // срок использования уже прошёл
 }
 
+const maxWarningAgeMonths = 12
+
 // CarryoverWarnings — по закончившимся к today рабочим годам, где остались
-// неиспользованные (и не запланированные) дни.
+// неиспользованные (и не запланированные) дни. Исключает годы старше
+// maxWarningAgeMonths месяцев после срока переноса: они считаются
+// окончательно урегулированными.
 func CarryoverWarnings(balances []YearBalance, today date.Date) []CarryoverWarning {
 	out := make([]CarryoverWarning, 0)
 	for _, b := range balances {
@@ -33,6 +37,12 @@ func CarryoverWarnings(balances []YearBalance, today date.Date) []CarryoverWarni
 			continue
 		}
 		deadline := CarryoverDeadline(b.Year)
+		// Пропускаем, если срок переноса истёк больше maxWarningAgeMonths назад
+		deadlineAfter := deadline.Time().AddDate(0, maxWarningAgeMonths, 0)
+		ageLimit := DateOf(deadlineAfter)
+		if today.After(ageLimit) {
+			continue
+		}
 		out = append(out, CarryoverWarning{
 			YearFrom: b.Year.From,
 			YearTo:   b.Year.To,
@@ -55,7 +65,7 @@ type LateUse struct {
 
 // LateUses — действующие отпуска, которые заканчиваются позже срока использования
 // дней своего рабочего года-источника.
-func LateUses(vacations []*Vacation, stats []YearStat) []LateUse {
+func LateUses(vacations []*Vacation, stats []YearStat, today date.Date) []LateUse {
 	years := make(map[date.Date]YearStat, len(stats))
 	for _, s := range stats {
 		years[DateOf(s.From)] = s
@@ -71,6 +81,12 @@ func LateUses(vacations []*Vacation, stats []YearStat) []LateUse {
 			continue
 		}
 		if deadline := CarryoverDeadline(y); v.EndDate().After(deadline) {
+			// Скрыть, если срок переноса истёк больше maxWarningAge месяцев назад
+			deadlineAfter := deadline.Time().AddDate(0, maxWarningAgeMonths, 0)
+			ageLimit := DateOf(deadlineAfter)
+			if today.After(ageLimit) {
+				continue
+			}
 			out = append(out, LateUse{Start: v.StartDate(), End: v.EndDate(), YearFrom: y.From, YearTo: y.To, Deadline: deadline})
 		}
 	}
@@ -106,7 +122,7 @@ func CarryoverMessages(balances []YearBalance, vacations []*Vacation, stats []Ye
 	for _, w := range CarryoverWarnings(balances, today) {
 		out = append(out, w.Message())
 	}
-	for _, l := range LateUses(vacations, stats) {
+	for _, l := range LateUses(vacations, stats, today) {
 		out = append(out, l.Message())
 	}
 	for _, w := range UnpaidWarnings(stats, shifts) {

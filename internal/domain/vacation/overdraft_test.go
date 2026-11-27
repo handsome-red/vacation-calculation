@@ -32,7 +32,8 @@ func TestDiscrepancies(t *testing.T) {
 		add(d(2027, time.July, 1), d(2027, time.July, 7), d(2027, time.March, 10)),
 	}
 
-	got := Discrepancies(stats, vacations, nil)
+	today := DateOf(d(2027, time.November, 26))
+	got := Discrepancies(stats, vacations, nil, today)
 	if len(got) != 2 {
 		t.Fatalf("got %d discrepancies, want 2: %q", len(got), got)
 	}
