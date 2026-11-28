@@ -1,6 +1,8 @@
 package vacation
 
 import (
+	"fmt"
+
 	"github.com/handsome-red/vacation-calculation/internal/domain/date"
 )
 
@@ -13,8 +15,13 @@ func NewPeriod(
 	start date.Date,
 	end date.Date,
 ) (Period, error) {
+
+	if start.IsZero() || end.IsZero() {
+		return Period{}, fmt.Errorf("%w: start=%v, end=%v", ErrEmptyDate, start, end)
+	}
+	
 	if start.After(end) {
-		return Period{}, ErrEmptyDate
+		return Period{}, fmt.Errorf("%w: start=%v, end=%v", ErrInvalidPeriod, start, end)
 	}
 
 	return Period{

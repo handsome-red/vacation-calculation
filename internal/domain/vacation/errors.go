@@ -41,6 +41,8 @@ var (
 	ErrWorkYearsInvalid = errors.New("сохранённые рабочие годы некорректны")
 
 	ErrEmptyDate = errors.New("start and end dates cannot be zero")
+	ErrInvalidPeriod = errors.New("start date cannot be after end date")
+
 
 	ErrNegativeBalance     = errors.New("balance days cannot be negative")
 	ErrInsufficientBalance = errors.New("insufficient vacation balance")

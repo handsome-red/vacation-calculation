@@ -77,58 +77,67 @@
 
             <section class="card card--entitlement">
                 <div class="card-header">
-                    <h2>Статистика</h2>
+                    <div>
+                        <button type="button" class="tab-btn active" data-target="tab-stats">Статистика</button>
+                        <button type="button" class="tab-btn" data-target="tab-vacations">Отпуска</button>
+                    </div>
                     {{if .CanManage}}
                     <a class="btn" href="/vacations/api/v1/users/{{.UserID}}/shift/new">Добавить сдвиг</a>
                     <a class="btn" href="/vacations/users/{{.UserID}}/work-years">Границы рабочих лет</a>
                 <a class="btn" href="/vacations/users/{{.UserID}}/history">Журнал изменений</a>
                     {{end}}
                 </div>
-            <table>
-                <thead>
-                    <tr>
-                        <th></th>
-                        <th>От</th>
-                        <th>До</th>
-                        <th>Основной</th>
-                        <th>Ненормированный</th>
-                        <th>Выслуга лет</th>
-                    </tr>
-                </thead>
-                <tbody>
-                {{range $i, $y := .YearStats}}
-                    <tr class="row" data-toggle>
-                        <td class="col-toggle">
-                            <button type="button" class="chevron" aria-expanded="false"
-                                    aria-controls="details-{{$i}}">▸</button>
-                        </td>
-                        <td>{{$y.From}}</td>
-                        <td>{{$y.To}}</td>
-                        <td>{{$y.Base}}</td>
-                        <td>{{$y.Irregular}}</td>
-                        <td>{{$y.Seniority}}</td>
-                    </tr>
-                    <tr class="row-details" id="details-{{$i}}" hidden>
-                        <td colspan="6">
-                            {{if $y.Shifts}}
-                            <ul class="subinterval-list">
-                                {{range $y.Shifts}}
-                                <li class="subinterval">
-                                    <span class="subinterval__dates">{{.From}} — {{.To}}</span>
-                                    <span class="subinterval__reason">{{.Reason}}</span>
-                                </li>
+            <div id="tab-stats">
+                <table>
+                    <thead>
+                        <tr>
+                            <th></th>
+                            <th>От</th>
+                            <th>До</th>
+                            <th>Основной</th>
+                            <th>Ненормированный</th>
+                            <th>Выслуга лет</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{range $i, $y := .YearStats}}
+                        <tr class="row" data-toggle>
+                            <td class="col-toggle">
+                                <button type="button" class="chevron" aria-expanded="false"
+                                aria-controls="details-{{$i}}">▸</button>
+                            </td>
+                            <td>{{$y.From}}</td>
+                            <td>{{$y.To}}</td>
+                            <td>{{$y.Base}}</td>
+                            <td>{{$y.Irregular}}</td>
+                            <td>{{$y.Seniority}}</td>
+                        </tr>
+                        <tr class="row-details" id="details-{{$i}}" hidden>
+                            <td colspan="6">
+                                {{if $y.Shifts}}
+                                <ul class="subinterval-list">
+                                    {{range $y.Shifts}}
+                                    <li class="subinterval">
+                                        <span class="subinterval__dates">{{.From}} — {{.To}}</span>
+                                        <span class="subinterval__reason">{{.Reason}}</span>
+                                    </li>
+                                    {{end}}
+                                </ul>
+                                {{else}}
+                                <p class="muted">Подинтервалов нет</p>
                                 {{end}}
-                            </ul>
-                            {{else}}
-                            <p class="muted">Подинтервалов нет</p>
-                            {{end}}
-                        </td>
-                    </tr>
-                {{else}}
-                    <tr><td colspan="6">Рабочих лет пока нет</td></tr>
-                {{end}}
-                </tbody>
-            </table>
+                            </td>
+                        </tr>
+                        {{else}}
+                        <tr><td colspan="6">Рабочих лет пока нет</td></tr>
+                        {{end}}
+                    </tbody>
+                </table>
+            </div>        
+
+            <div id="tab-vacations" hidden>
+                <p>hello</p>
+            </div>
         </section>
 
         <section class="card card--balance">
@@ -193,4 +202,16 @@
     </div>
     <p><a href="/vacations/users">← К списку</a></p>
 </div>
+
+<script>
+document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+
+        document.getElementById('tab-stats').hidden = btn.dataset.target !== 'tab-stats';
+        document.getElementById('tab-vacations').hidden = btn.dataset.target !== 'tab-vacations';
+    });
+});
+</script>
 {{end}}
