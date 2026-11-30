@@ -30,7 +30,7 @@ type Router struct {
 	vacationHandler     *handlers.VacationHandler
 	shiftHandler        *handlers.ShiftHandler
 	workYearHandler     *handlers.WorkYearHandler
-	transferHandler     *handlers.TransferHandler
+	balanceHandler     	*handlers.BalanceHandler
 	scheduleHandler     *handlers.ScheduleHandler
 	calendarHandler     *handlers.CalendarHandler
 	auditHandler        *handlers.AuditHandler
@@ -88,15 +88,10 @@ func NewRouter(
 		logger,
 	)
 	r.scheduleHandler = handlers.NewScheduleHandler(
+		container.GetUserSchudeleUseCase,
 		container.GetScheduleUseCase,
 		container.ApproveScheduleUseCase,
 		container.ScheduleRenderer,
-		templates,
-		logger,
-	)
-	r.transferHandler = handlers.NewTransferHandler(
-		container.TransferVacationUseCase,
-		container.GetTransferFormUseCase,
 		templates,
 		logger,
 	)
@@ -108,6 +103,11 @@ func NewRouter(
 	r.workYearHandler = handlers.NewWorkYearHandler(
 		container.WorkYearsUseCase,
 		container.SetWorkYearUseCase,
+		templates,
+		logger,
+	)
+	r.balanceHandler = handlers.NewBalanceHandler(
+		container.GetBalanceUseCase,
 		templates,
 		logger,
 	)
@@ -215,8 +215,15 @@ func (r *Router) registerAPI(mux chi.Router) {
 		mux.With(managerOf).Post("/users/{userId}/vacations/{id}/approve", r.vacationHandler.ApproveVacation)
 		mux.With(managerOf).Post("/users/{userId}/vacations/{id}/status", r.vacationHandler.ChangeVacationStatus)
 		mux.With(managerOf).Post("/users/{userId}/vacations/{id}/delete", r.vacationHandler.DeleteVacation)
-		mux.With(managerOf).Get("/users/{userId}/vacations/{id}/transfer", r.transferHandler.Form)
-		mux.With(managerOf).Post("/users/{userId}/vacations/{id}/transfer", r.transferHandler.Transfer)
+
+	}
+
+	if r.balanceHandler != nil {
+		mux.With(selfOrManager).Get("/users/{userId}/balance", r.balanceHandler.GetBalance)
+	}
+
+	if r.scheduleHandler != nil {
+		mux.With(selfOrManager).Get("/users/{userId}/schedule", r.scheduleHandler.GetUserSchedule)
 	}
 
 	if r.calendarHandler != nil {
@@ -243,6 +250,8 @@ func (r *Router) registerAdmin(mux chi.Router) {
 	// График — в пределах теротделов руководителя (проверяет обработчик).
 	mux.Get("/schedule", r.scheduleHandler.Page)
 	mux.Post("/schedule/approve", r.scheduleHandler.Approve)
+
+	// mux.Get("/bids", r.vacationHandler.BidsPage)
 
 	// Журнал изменений — в пределах теротделов руководителя.
 	mux.Get("/audit", r.auditHandler.Page)

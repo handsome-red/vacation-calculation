@@ -44,12 +44,23 @@ type appData struct {
 	YearStats     []yearStatDTO `json:"yearStats"`
 }
 
+type userVacationsResponse struct {
+	CanManage bool                           `json:"can_manage"`
+	UserID    string                         `json:"user_id"`
+	Vacations []get_user_vacations.Vacations `json:"vacations"`
+	Hidden    int                            `json:"hidden"`
+	Opening   []get_user_vacations.OpeningRow `json:"opening"`
+	ShowAll   bool                           `json:"show_all"`
+	Statuses  []vacationStatusOption         `json:"statuses"`
+}
+
 type vacationStatusOption struct {
 	Code  string
 	Label string
 }
 
 type VacationHandler struct {
+	// bidsPageUseCase			*bids_page.Handler
 	createVacationUseCase   *create_vacations.Handler
 	approveVacationUseCase  *approve_vacation.Handler
 	changeStatusUseCase     *change_status.Handler
@@ -62,6 +73,7 @@ type VacationHandler struct {
 }
 
 func NewVacationHandler(
+	// bidsPageUseCase			*bids_page.Handler,
 	createVacationUseCase *create_vacations.Handler,
 	approveVacationUseCase *approve_vacation.Handler,
 	changeStatusUseCase *change_status.Handler,
@@ -73,6 +85,7 @@ func NewVacationHandler(
 	logger ports.Logger,
 ) *VacationHandler {
 	return &VacationHandler{
+		// bidsPageUseCase:		bidsPageUseCase,
 		createVacationUseCase:   createVacationUseCase,
 		approveVacationUseCase:  approveVacationUseCase,
 		changeStatusUseCase:     changeStatusUseCase,
@@ -85,12 +98,11 @@ func NewVacationHandler(
 	}
 }
 
-func (h *VacationHandler) GetVacations(w http.ResponseWriter, r *http.Request) {
+func (h *VacationHandler) loadUserVacations(r *http.Request) (*userVacationsResponse, int, error) {
 	id := r.PathValue("userId")
 	userID, err := user.ParseUserID(id)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+		return nil, http.StatusBadRequest, err
 	}
 	showAll := r.URL.Query().Get("all") == "1"
 	result, err := h.getUserVacationsUseCase.Handle(r.Context(), get_user_vacations.Query{
@@ -98,24 +110,42 @@ func (h *VacationHandler) GetVacations(w http.ResponseWriter, r *http.Request) {
 		All:    showAll,
 	})
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return nil, http.StatusInternalServerError, err
 	}
 
-	data := map[string]any{
-		"CanManage": managesTarget(r, userID.String()),
-		"UserID":    userID.String(),
-		"Vacations": result.Vacations,
-		"Hidden":    result.Hidden,
-		"Opening":   result.Opening,
-		"ShowAll":   showAll,
-		"Statuses": []vacationStatusOption{
+	return &userVacationsResponse{
+		CanManage: managesTarget(r, userID.String()),
+		UserID:    userID.String(),
+		Vacations: result.Vacations,
+		Hidden:    result.Hidden,
+		Opening:   result.Opening,
+		ShowAll:   showAll,
+		Statuses: []vacationStatusOption{
 			{vacation.StatusDraft.ISO(), vacation.StatusDraft.String()},
 			{vacation.StatusApproved.ISO(), vacation.StatusApproved.String()},
 			{vacation.StatusCancelled.ISO(), vacation.StatusCancelled.String()},
 		},
-	}
+	}, http.StatusOK, nil
+}
 
+func (h *VacationHandler) GetVacations(w http.ResponseWriter, r *http.Request) {
+	data, status, err := h.loadUserVacations(r)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func (h *VacationHandler) GetVacationsPage(w http.ResponseWriter, r *http.Request) {
+	data, status, err := h.loadUserVacations(r)
+	if err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
 	if err := h.templates.Render(w, "vacations.html", data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -412,7 +442,7 @@ func (h *VacationHandler) ChangeVacationStatus(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	http.Redirect(w, r, "/vacations/api/v1/users/"+cmd.UserID+"/vacations", http.StatusSeeOther)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *VacationHandler) ExportReport(w http.ResponseWriter, r *http.Request) {

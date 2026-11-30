@@ -23,10 +23,11 @@ import (
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/delete_vacation"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/send_carryover_warnings"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/send_vacation_reminders"
-	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/transfer_vacation"
 	"github.com/handsome-red/vacation-calculation/internal/application/leavecalc"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/audit/list_entries"
+	"github.com/handsome-red/vacation-calculation/internal/application/queries/balance/get_balance"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/schedule/get_schedule"
+	"github.com/handsome-red/vacation-calculation/internal/application/queries/schedule/get_user_schedule"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/shift/shift_form"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/user/edit_form"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/user/get_user"
@@ -82,6 +83,7 @@ type Container struct {
 	UpdateUserUseCase      *update_user.Handler
 	UserEditFormUseCase    *edit_form.Handler
 	WorkYearsUseCase       *work_years.Handler
+	GetBalanceUseCase	*get_balance.Handler
 	SetWorkYearUseCase     *set_work_year.Handler
 	// Сохранение закончившихся рабочих лет: при запуске и раз в сутки.
 	FreezeWorkYearsUseCase *freeze_work_years.Handler
@@ -91,7 +93,6 @@ type Container struct {
 	DeleteVacationUseCase       *delete_vacation.Handler
 
 	CreateVacationUseCase   *create_vacations.Handler
-	TransferVacationUseCase *transfer_vacation.Handler
 	GetTransferFormUseCase  *get_transfer_form.Handler
 	GetUserVacationsUseCase *get_user_vacations.Handler
 	GetVacationFormUseCase  *get_vacation_form.Handler
@@ -106,6 +107,7 @@ type Container struct {
 	NewCalendarDayUseCase     *new_calendar_day.Handler
 
 	// График отпусков
+	GetUserSchudeleUseCase	*get_user_schedule.Handler
 	GetScheduleUseCase     *get_schedule.Handler
 	ApproveScheduleUseCase *approve_schedule.Handler
 	ScheduleRenderer       ports.ScheduleRenderer
@@ -140,7 +142,6 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 
 	var vacationRepo ports.VacationRepository = sqlite.NewVacationRepository(db)
 	var calendarDayRepo ports.CalendarDayRepository = sqlite.NewCalendarDayRepository(db)
-	var transferRepo ports.TransferRepository = sqlite.NewTransferRepository(db)
 
 	var exporter ports.ReportExporter = excel.NewReportExporter()
 
@@ -158,10 +159,12 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 
 	leaveService := leavecalc.NewService(userRepo, vacationRepo, shiftRepo, calendarDayRepo, openingRepo, workYearRepo, wc)
 	workYearsUseCase := work_years.NewHandler(userRepo, leaveService)
+	getBalanceUseCase := get_balance.NewHandler()
 	setWorkYearUseCase := set_work_year.NewHandler(userRepo, workYearRepo, leaveService)
 	freezeWorkYearsUseCase := freeze_work_years.NewHandler(userRepo, leaveService, log)
 
 	getUserUseCase := get_user.NewHandler(userRepo, leaveService, wc, log)
+	getUserSchudeleUseCase := get_user_schedule.NewHandler()
 	getScheduleUseCase := get_schedule.NewHandler(userRepo, districtRepo, departmentRepo, leaveService)
 	approveScheduleUseCase := approve_schedule.NewHandler(userRepo, vacationRepo)
 	getActiveUsersUseCase := list_users.NewHandler(userRepo, districtRepo, departmentRepo, log)
@@ -169,9 +172,8 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 	createVacationUseCase := create_vacations.NewHandler(vacationRepo, userRepo, leaveService)
 	approveVacationUseCase := approve_vacation.NewHandler(vacationRepo, userRepo, leaveService)
 	changeVacationStatusUseCase := change_status.NewHandler(vacationRepo, leaveService)
-	transferVacationUseCase := transfer_vacation.NewHandler(userRepo, vacationRepo, transferRepo, createVacationUseCase, leaveService)
 	getTransferFormUseCase := get_transfer_form.NewHandler(vacationRepo)
-	getUserVacationsUseCase := get_user_vacations.NewHandler(vacationRepo, transferRepo, openingRepo)
+	getUserVacationsUseCase := get_user_vacations.NewHandler(vacationRepo, openingRepo)
 	getVacationFormUseCase := get_vacation_form.NewHandler(userRepo, leaveService)
 	getCalendarUseCase := get_calendar.NewHandler(calendarDayRepo)
 	userCalendarUseCase := get_user_calendar.NewHandler(calendarDayRepo, vacationRepo)
@@ -236,6 +238,7 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 		GetRegisterFormUseCase: getRegisterFormUseCase,
 		UpdateUserUseCase:      updateUserUseCase,
 		WorkYearsUseCase:       workYearsUseCase,
+		ExportReportUseCase:         exportReportUseCase,
 		SetWorkYearUseCase:     setWorkYearUseCase,
 		FreezeWorkYearsUseCase: freezeWorkYearsUseCase,
 		UserEditFormUseCase:    userEditFormUseCase,
@@ -245,7 +248,6 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 		DistrictRepo:                districtRepo,
 		DepartmentRepo:              departmentRepo,
 		CreateVacationUseCase:       createVacationUseCase,
-		TransferVacationUseCase:     transferVacationUseCase,
 		GetTransferFormUseCase:      getTransferFormUseCase,
 		ApproveVacationUseCase:      approveVacationUseCase,
 		ChangeVacationStatusUseCase: changeVacationStatusUseCase,
@@ -259,11 +261,12 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 		CreateShiftUseCase:          createShiftUseCase,
 		SendRemindersUseCase:        sendRemindersUseCase,
 		SendCarryoverUseCase:        sendCarryoverUseCase,
+		GetUserSchudeleUseCase: getUserSchudeleUseCase,
 		GetScheduleUseCase:          getScheduleUseCase,
 		ApproveScheduleUseCase:      approveScheduleUseCase,
 		ScheduleRenderer:            docx.NewScheduleRenderer(),
 		ShiftFormUseCase:            shiftFormUseCase,
-		ExportReportUseCase:         exportReportUseCase,
+		GetBalanceUseCase:           getBalanceUseCase,
 	}, nil
 }
 

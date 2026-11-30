@@ -79,9 +79,6 @@ func TestManagerDeletesVacationFromDatabase(t *testing.T) {
 	if child == nil {
 		t.Fatal("vacation created by transfer was deleted too")
 	}
-	if !child.TransferredFrom().IsZero() {
-		t.Error("child still references the deleted vacation")
-	}
 
 	mustContain(t, get(t, admin, srv.URL+"/users/"+id+"/history", http.StatusOK),
 		"Отпуск удалён из базы", "Основной, 03.06.2030–16.06.2030")

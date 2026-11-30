@@ -2,7 +2,6 @@
 package sqlite
 
 import (
-	"database/sql"
 	"fmt"
 	"time"
 
@@ -20,7 +19,6 @@ type vacationRow struct {
 	Kind            string         `db:"kind"`
 	WorkYearStart   date.Date      `db:"work_year_start"`
 	WorkYearEnd     date.Date      `db:"work_year_end"`
-	TransferredFrom sql.NullString `db:"transferred_from"`
 	Status          string         `db:"status"`
 	CreatedAt       string         `db:"created_at"`
 	UpdatedAt       string         `db:"updated_at"`
@@ -72,15 +70,6 @@ func (r vacationRow) toDomain() (*vacation.Vacation, error) {
 		return nil, fmt.Errorf("invalid updated_at: %w", err)
 	}
 
-	var transferredFrom *vacation.VacationID
-	if r.TransferredFrom.Valid {
-		parsedID, err := vacation.ParseVacationID(r.TransferredFrom.String)
-		if err != nil {
-			return nil, fmt.Errorf("invalid transferred_from: %w", err)
-		}
-		transferredFrom = &parsedID
-	}
-
 	return vacation.ReconstructVacation(vacation.ReconstructVacationParams{
 		ID:              vacationID,
 		UserID:          userID,
@@ -88,7 +77,6 @@ func (r vacationRow) toDomain() (*vacation.Vacation, error) {
 		Kind:            kind,
 		VacationPeriod:  vacationPeriod,
 		WorkYearPeriod:  workYearPeriod,
-		TransferredFrom: transferredFrom,
 		CreatedAt:       createdAt.UTC(),
 		UpdatedAt:       updatedAt.UTC(),
 	}), nil

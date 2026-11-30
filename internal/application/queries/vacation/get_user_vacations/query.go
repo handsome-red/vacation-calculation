@@ -17,14 +17,6 @@ type Vacations struct {
 	StatusCode string
 	// IsActive — отпуск действует (черновик или утверждён): его можно менять и переносить.
 	IsActive bool
-	// Transfer — история переноса: для перенесённой записи — куда, для новой — откуда.
-	Transfer *TransferInfo
-}
-
-type TransferInfo struct {
-	Summary string // «Перенесён на …» / «Перенесён с …»
-	Reason  string
-	Date    string // когда перенесли
 }
 
 // OpeningRow — дни рабочего года, использованные до начала учёта (без дат).

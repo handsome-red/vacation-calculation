@@ -15,7 +15,7 @@ import (
 const selectVacationColumns = `
 	id, user_id, start_date, end_date, kind,
 	work_year_start, work_year_end,
-	transferred_from, status, created_at, updated_at
+	status, created_at, updated_at
 `
 
 type vacationRepository struct {
@@ -33,9 +33,9 @@ func (r *vacationRepository) Save(ctx context.Context, v *vacation.Vacation) err
 		INSERT INTO vacations (
 			id, user_id, start_date, end_date, kind,
 			work_year_start, work_year_end,
-			transferred_from, status, created_at, updated_at
+			status, created_at, updated_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?,
 				strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
 				strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 		ON CONFLICT (id) DO UPDATE SET
@@ -45,7 +45,6 @@ func (r *vacationRepository) Save(ctx context.Context, v *vacation.Vacation) err
 			kind             = EXCLUDED.kind,
 			work_year_start  = EXCLUDED.work_year_start,
 			work_year_end    = EXCLUDED.work_year_end,
-			transferred_from = EXCLUDED.transferred_from,
 			status           = EXCLUDED.status,
 			updated_at       = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 	`
@@ -60,7 +59,6 @@ func (r *vacationRepository) Save(ctx context.Context, v *vacation.Vacation) err
 		string(v.Kind()),
 		v.WorkYearStart().ISO(),
 		v.WorkYearEnd().ISO(),
-		nullableID(v.TransferredFrom()),
 		v.Status().ISO(),
 	)
 	if err != nil {
@@ -107,10 +105,6 @@ func (r *vacationRepository) Delete(ctx context.Context, userID user.UserID, id 
 	}
 	defer tx.Rollback()
 
-	// transferred_from ссылается на отпуск без ON DELETE: сначала отвязываем перенесённые.
-	if _, err := tx.ExecContext(ctx, `UPDATE vacations SET transferred_from = NULL WHERE transferred_from = ?`, id.String()); err != nil {
-		return fmt.Errorf("detach transferred vacations: %w", err)
-	}
 	// История переносов (vacation_transfers) удаляется каскадом.
 	res, err := tx.ExecContext(ctx, `DELETE FROM vacations WHERE user_id = ? AND id = ?`, userID.String(), id.String())
 	if err != nil {

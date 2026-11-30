@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -9,27 +10,66 @@ import (
 
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/schedule/approve_schedule"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/schedule/get_schedule"
+	"github.com/handsome-red/vacation-calculation/internal/application/queries/schedule/get_user_schedule"
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
+	"github.com/handsome-red/vacation-calculation/internal/domain/user"
 	"github.com/handsome-red/vacation-calculation/internal/interfaces/http/middleware"
 )
 
 // ScheduleHandler — график отпусков для кадровика: проверка, утверждение, выгрузка в Word.
 type ScheduleHandler struct {
-	get       *get_schedule.Handler
-	approve   *approve_schedule.Handler
-	renderer  ports.ScheduleRenderer
-	templates *Templates
-	logger    ports.Logger
+	getUserSchedule       	*get_user_schedule.Handler
+	get      			 	*get_schedule.Handler
+	approve					*approve_schedule.Handler
+	renderer 			 	ports.ScheduleRenderer
+	templates 				*Templates
+	logger    				ports.Logger
 }
 
 func NewScheduleHandler(
+	getUserSchedule       	*get_user_schedule.Handler,
 	get *get_schedule.Handler,
 	approve *approve_schedule.Handler,
 	renderer ports.ScheduleRenderer,
 	templates *Templates,
 	logger ports.Logger,
 ) *ScheduleHandler {
-	return &ScheduleHandler{get: get, approve: approve, renderer: renderer, templates: templates, logger: logger}
+	return &ScheduleHandler{getUserSchedule: getUserSchedule, get: get, approve: approve, renderer: renderer, templates: templates, logger: logger}
+}
+	
+func (h *ScheduleHandler) GetUserSchedule(w http.ResponseWriter, r *http.Request) {
+	userID, err := user.ParseUserID(r.PathValue("userId"))
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "некорректный userId"})
+		return
+	}
+
+	year := ScheduleYear(time.Now())
+	if y, err := strconv.Atoi(r.URL.Query().Get("year")); err == nil && y >= 2000 && y <= 2100 {
+		year = y
+	}
+
+	caller, _ := middleware.CallerFromContext(r.Context())
+
+	res, err := h.getUserSchedule.Handle(r.Context(), get_user_schedule.Query{
+		Year:   year,
+		Caller: caller,
+	})
+	if err != nil {
+		if h.logger != nil {
+			h.logger.Error(r.Context(), "get user schedule", "user_id", userID.String(), "error", err)
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "не удалось загрузить график отпусков"})
+		return
+	}
+
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"year":     year,
+		"user_id":  userID.String(),
+		"schedule": res,
+	})
 }
 
 // ScheduleYear — год графика по умолчанию: с октября формируется график на следующий год.
@@ -77,6 +117,7 @@ func (h *ScheduleHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+
 func (h *ScheduleHandler) Approve(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid form", http.StatusBadRequest)
@@ -93,7 +134,7 @@ func (h *ScheduleHandler) Approve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.logger.Info(r.Context(), "schedule approved", "year", q.Year, "district", q.DistrictCode, "department", q.DepartmentCode, "vacations", res.Approved)
-	http.Redirect(w, r, fmt.Sprintf("/vacations/admin/schedule?year=%d&district=%s&department=%s&approved=%d", q.Year, url.QueryEscape(q.DistrictCode), url.QueryEscape(q.DepartmentCode), res.Approved), http.StatusSeeOther)
+	// http.Redirect(w, r, fmt.Sprintf("/vacations/admin/schedule?year=%d&district=%s&department=%s&approved=%d", q.Year, url.QueryEscape(q.DistrictCode), url.QueryEscape(q.DepartmentCode), res.Approved), http.StatusSeeOther)
 }
 
 // Report — график отпусков на год в Word.

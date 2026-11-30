@@ -20,8 +20,6 @@ type Vacation struct {
 	vacationPeriod Period
 	// Рабочий год откуда берутся отпуска
 	workYearPeriod Period
-	//
-	transferredFrom *VacationID
 
 	createdAt time.Time
 	updatedAt time.Time
@@ -108,18 +106,6 @@ func (v *Vacation) MarkTransferred(now time.Time) error {
 	return nil
 }
 
-// LinkTransferredFrom связывает запись с отпуском, который на неё перенесли.
-func (v *Vacation) LinkTransferredFrom(id VacationID) error {
-	if id.IsZero() || id == v.id {
-		return ErrInvalidTransferID
-	}
-	if v.status != StatusDraft {
-		return ErrVacationNotEditable
-	}
-	v.transferredFrom = &id
-	return nil
-}
-
 func (v *Vacation) ChangeStatus(status VacationStatus, now time.Time) error {
 	validatedStatus, err := NewVacationStatus(status.ISO())
 	if err != nil {
@@ -149,8 +135,6 @@ func (v *Vacation) Kind() Kind { return v.kind }
 func (v *Vacation) WorkYearStart() date.Date { return v.workYearPeriod.start }
 func (v *Vacation) WorkYearEnd() date.Date   { return v.workYearPeriod.end }
 
-func (v *Vacation) TransferredFrom() *VacationID { return v.transferredFrom }
-
 type ReconstructVacationParams struct {
 	ID              VacationID
 	UserID          user.UserID
@@ -158,7 +142,6 @@ type ReconstructVacationParams struct {
 	Kind            Kind
 	VacationPeriod  Period
 	WorkYearPeriod  Period
-	TransferredFrom *VacationID
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }
@@ -171,7 +154,6 @@ func ReconstructVacation(p ReconstructVacationParams) *Vacation {
 		kind:            p.Kind,
 		vacationPeriod:  p.VacationPeriod,
 		workYearPeriod:  p.WorkYearPeriod,
-		transferredFrom: p.TransferredFrom,
 		createdAt:       p.CreatedAt,
 		updatedAt:       p.UpdatedAt,
 	}
