@@ -34,6 +34,7 @@ import (
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/user/list_users"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/user/register_form"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/user/work_years"
+	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/bids_page"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/export_report"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/get_calendar"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/get_transfer_form"
@@ -91,6 +92,8 @@ type Container struct {
 	ApproveVacationUseCase      *approve_vacation.Handler
 	ChangeVacationStatusUseCase *change_status.Handler
 	DeleteVacationUseCase       *delete_vacation.Handler
+
+	BidsPageUseCase			*bids_page.Handler
 
 	CreateVacationUseCase   *create_vacations.Handler
 	GetTransferFormUseCase  *get_transfer_form.Handler
@@ -168,6 +171,8 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 	getScheduleUseCase := get_schedule.NewHandler(userRepo, districtRepo, departmentRepo, leaveService)
 	approveScheduleUseCase := approve_schedule.NewHandler(userRepo, vacationRepo)
 	getActiveUsersUseCase := list_users.NewHandler(userRepo, districtRepo, departmentRepo, log)
+
+	bidsPageUseCase := bids_page.NewHandler()
 
 	createVacationUseCase := create_vacations.NewHandler(vacationRepo, userRepo, leaveService)
 	approveVacationUseCase := approve_vacation.NewHandler(vacationRepo, userRepo, leaveService)
@@ -247,6 +252,7 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 		ListUsersUseCase:            getActiveUsersUseCase,
 		DistrictRepo:                districtRepo,
 		DepartmentRepo:              departmentRepo,
+		BidsPageUseCase: bidsPageUseCase,
 		CreateVacationUseCase:       createVacationUseCase,
 		GetTransferFormUseCase:      getTransferFormUseCase,
 		ApproveVacationUseCase:      approveVacationUseCase,

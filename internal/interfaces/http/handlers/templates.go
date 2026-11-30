@@ -32,6 +32,7 @@ var pages = map[string]string{
 	"schedule.html":              "templates/schedule.html",
 	"audit.html":                 "templates/audit.html",
 	"discrepancies.html":         "templates/discrepancies.html",
+	"bids.html":					"templates/bids.html",
 }
 
 func NewTemplates() (*Templates, error) {

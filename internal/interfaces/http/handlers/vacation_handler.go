@@ -14,6 +14,7 @@ import (
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/change_status"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/create_vacations"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/delete_vacation"
+	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/bids_page"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/export_report"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/get_user_vacations"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/get_vacation_form"
@@ -60,7 +61,7 @@ type vacationStatusOption struct {
 }
 
 type VacationHandler struct {
-	// bidsPageUseCase			*bids_page.Handler
+	bidsPageUseCase			*bids_page.Handler
 	createVacationUseCase   *create_vacations.Handler
 	approveVacationUseCase  *approve_vacation.Handler
 	changeStatusUseCase     *change_status.Handler
@@ -73,7 +74,7 @@ type VacationHandler struct {
 }
 
 func NewVacationHandler(
-	// bidsPageUseCase			*bids_page.Handler,
+	bidsPageUseCase			*bids_page.Handler,
 	createVacationUseCase *create_vacations.Handler,
 	approveVacationUseCase *approve_vacation.Handler,
 	changeStatusUseCase *change_status.Handler,
@@ -85,7 +86,7 @@ func NewVacationHandler(
 	logger ports.Logger,
 ) *VacationHandler {
 	return &VacationHandler{
-		// bidsPageUseCase:		bidsPageUseCase,
+		bidsPageUseCase:		bidsPageUseCase,
 		createVacationUseCase:   createVacationUseCase,
 		approveVacationUseCase:  approveVacationUseCase,
 		changeStatusUseCase:     changeStatusUseCase,
@@ -484,4 +485,26 @@ func (h *VacationHandler) DeleteVacation(w http.ResponseWriter, r *http.Request)
 	middleware.AuditDetail(r.Context(), fmt.Sprintf("%s, %s–%s, статус: %s", v.Kind().Label(),
 		v.StartDate().Time().Format("02.01.2006"), v.EndDate().Time().Format("02.01.2006"), v.Status().String()))
 	http.Redirect(w, r, "/vacations/api/v1/users/"+cmd.UserID+"/vacations", http.StatusSeeOther)
+}
+
+func (h *VacationHandler) GetBids(w http.ResponseWriter, r *http.Request) {
+	result, err := h.bidsPageUseCase.Handle(r.Context(), bids_page.Query{})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(result)
+}
+
+func (h *VacationHandler) GetBidsPage(w http.ResponseWriter, r *http.Request) {
+	data, err := h.bidsPageUseCase.Handle(r.Context(), bids_page.Query{})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := h.templates.Render(w, "bids.html", data); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
 }

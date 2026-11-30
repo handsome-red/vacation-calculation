@@ -77,6 +77,7 @@ func NewRouter(
 		logger,
 	)
 	r.vacationHandler = handlers.NewVacationHandler(
+		container.BidsPageUseCase,
 		container.CreateVacationUseCase,
 		container.ApproveVacationUseCase,
 		container.ChangeVacationStatusUseCase,
@@ -216,6 +217,8 @@ func (r *Router) registerAPI(mux chi.Router) {
 		mux.With(managerOf).Post("/users/{userId}/vacations/{id}/status", r.vacationHandler.ChangeVacationStatus)
 		mux.With(managerOf).Post("/users/{userId}/vacations/{id}/delete", r.vacationHandler.DeleteVacation)
 
+		mux.With(authmiddleware.RequireStaff).Get("/vacations/bids", r.vacationHandler.GetBids)
+		mux.With(authmiddleware.RequireStaff).Get("/vacations/bids/page", r.vacationHandler.GetBidsPage)
 	}
 
 	if r.balanceHandler != nil {
@@ -251,7 +254,7 @@ func (r *Router) registerAdmin(mux chi.Router) {
 	mux.Get("/schedule", r.scheduleHandler.Page)
 	mux.Post("/schedule/approve", r.scheduleHandler.Approve)
 
-	// mux.Get("/bids", r.vacationHandler.BidsPage)
+	mux.Get("/bids", r.vacationHandler.GetBidsPage) // TODO
 
 	// Журнал изменений — в пределах теротделов руководителя.
 	mux.Get("/audit", r.auditHandler.Page)
