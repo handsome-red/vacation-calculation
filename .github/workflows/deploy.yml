@@ -74,5 +74,7 @@ jobs:
 
       - name: Запуск обновленного app.exe
         shell: powershell
+        env:
+          RUNNER_TRACKING_ID: ""
         run: |
-          Start-Process -FilePath "C:\site\app.exe" -WorkingDirectory "C:\site" -WindowStyle Hidden
+          Start-Process -FilePath "C:\site\app.exe" -WorkingDirectory "C:\site"
