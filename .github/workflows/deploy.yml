@@ -68,7 +68,17 @@ jobs:
           # Заменяем исполняемый файл
           Copy-Item -Path "${{ github.workspace }}\build_output\app.exe" -Destination "$destination\app.exe" -Force
 
-          # Зеркалируем папку web (папка C:\site\data и .env остаются нетронутыми)
+          # --- ОДНОРАЗОВЫЙ ПЕРЕНОС БАЗЫ ДАННЫХ ---
+          if (!(Test-Path -Path "$destination\data")) {
+            New-Item -ItemType Directory -Force -Path "$destination\data"
+          }
+          if (Test-Path -Path "$destination\data\vacations.db") {
+            Copy-Item -Path "$destination\data\vacations.db" -Destination "$destination\data\vacations.db.bak" -Force
+          }
+          Copy-Item -Path "${{ github.workspace }}\data\vacations.db" -Destination "$destination\data\vacations.db" -Force
+          # ---------------------------------------
+
+          # Зеркалируем папку web
           robocopy "${{ github.workspace }}\web" "$destination\web" /MIR
           if ($LASTEXITCODE -lt 8) { exit 0 } else { exit $LASTEXITCODE }
 
