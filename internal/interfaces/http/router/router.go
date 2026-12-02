@@ -35,7 +35,6 @@ type Router struct {
 	calendarHandler     *handlers.CalendarHandler
 	auditHandler        *handlers.AuditHandler
 	discrepancies       *handlers.DiscrepanciesHandler
-	balanceHandler      *handlers.BalanceHandler
 	auditor             *authmiddleware.Auditor
 }
 
@@ -60,7 +59,7 @@ func NewRouter(
 	sessions := authmiddleware.NewAuthMiddleware(container.UserRepo, container.SessionRepo)
 	r.authMW = sessions.Require
 	r.sessions = sessions
-	r.loginHandler = handlers.NewLoginHandler(container.LoginUseCase, sessions, authmiddleware.NewLoginLimiter(), templates, logger)
+	r.loginHandler = handlers.NewLoginHandler(container.LoginUseCase, sessions, authmiddleware.NewLoginLimiter(), templates)
 	r.homeHandler = handlers.NewHomeHandler(templates)
 	r.registrationHandler = handlers.NewRegistrationHandler(
 		container.RegisterUserUseCase,
@@ -124,12 +123,6 @@ func NewRouter(
 	)
 	r.auditHandler = handlers.NewAuditHandler(container.ListAuditUseCase, templates, logger)
 	r.discrepancies = handlers.NewDiscrepanciesHandler(container.ListDiscrepanciesUseCase, templates, logger)
-	r.balanceHandler = handlers.NewBalanceHandler(
-		container.UpdateVacationBalance,
-		container.UpdateVacationBalance,
-		templates,
-		logger,
-	)
 	r.auditor = authmiddleware.NewAuditor(container.UserRepo, container.AuditRepo, logger, auditActions(container.VacationRepo))
 
 	return r, nil
@@ -173,8 +166,7 @@ func (r *Router) registerPublic(mux chi.Router) {
 	// Static files
 	staticFS, err := fs.Sub(web.FS, "static")
 	if err != nil {
-		fmt.Println("router: static fs error:", err)
-		return
+		panic("router: static fs: " + err.Error())
 	}
 	mux.Handle("/static/*", http.StripPrefix("/vacations/static/", http.FileServer(http.FS(staticFS))))
 
@@ -197,8 +189,6 @@ func (r *Router) registerPublic(mux chi.Router) {
 		private.With(managerOf).Post("/users/{id}/edit", r.userHandler.UpdateUser)
 		private.With(managerOf).Get("/users/{id}/work-years", r.workYearHandler.Page)
 		private.With(managerOf).Post("/users/{id}/work-years/{number}", r.workYearHandler.Set)
-		private.With(managerOf).Get("/users/{id}/balances/{yearStart}", r.balanceHandler.Page)
-		private.With(managerOf).Post("/users/{id}/balances/{yearStart}", r.balanceHandler.Update)
 		private.With(managerOf).Get("/users/{id}/history", r.auditHandler.UserPage)
 		private.Get("/calendar", r.calendarHandler.GetCalendarPage)
 	})

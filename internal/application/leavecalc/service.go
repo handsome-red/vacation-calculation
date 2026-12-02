@@ -6,7 +6,6 @@ package leavecalc
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/handsome-red/vacation-calculation/internal/domain/date"
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
@@ -21,7 +20,6 @@ type Service struct {
 	calendarDayRepo ports.CalendarDayRepository
 	openingRepo     ports.OpeningUsageRepository
 	workYearRepo    ports.WorkYearRepository
-	balanceRepo     ports.VacationBalanceRepository
 	calc            vacation.WorkYearCalculator
 }
 
@@ -32,21 +30,19 @@ func NewService(
 	calendarDayRepo ports.CalendarDayRepository,
 	openingRepo ports.OpeningUsageRepository,
 	workYearRepo ports.WorkYearRepository,
-	balanceRepo ports.VacationBalanceRepository,
 	calc vacation.WorkYearCalculator,
 ) *Service {
-	return &Service{userRepo: userRepo, vacationRepo: vacationRepo, shiftRepo: shiftRepo, calendarDayRepo: calendarDayRepo, openingRepo: openingRepo, workYearRepo: workYearRepo, balanceRepo: balanceRepo, calc: calc}
+	return &Service{userRepo: userRepo, vacationRepo: vacationRepo, shiftRepo: shiftRepo, calendarDayRepo: calendarDayRepo, openingRepo: openingRepo, workYearRepo: workYearRepo, calc: calc}
 }
 
 // Snapshot — данные сотрудника для расчётов.
 type Snapshot struct {
-	User        *user.User
-	Vacations   []*vacation.Vacation // все записи, включая отменённые и перенесённые
-	Shifts      []vacation.Shift     // исключаемые периоды + утверждённые административные отпуска
-	Stats       []vacation.YearStat  // рабочие годы, начавшиеся не позже until
-	Holidays    vacation.Holidays    // от приёма до until или конца последнего отпуска
-	balanceRepo ports.VacationBalanceRepository
-	calc        vacation.WorkYearCalculator
+	User      *user.User
+	Vacations []*vacation.Vacation // все записи, включая отменённые и перенесённые
+	Shifts    []vacation.Shift     // исключаемые периоды + утверждённые административные отпуска
+	Stats     []vacation.YearStat  // рабочие годы, начавшиеся не позже until
+	Holidays  vacation.Holidays    // от приёма до until или конца последнего отпуска
+	calc      vacation.WorkYearCalculator
 }
 
 // Load собирает данные сотрудника u с рабочими годами до даты until включительно.
@@ -78,7 +74,7 @@ func (s *Service) Load(ctx context.Context, u *user.User, until date.Date, exclu
 	}
 
 	hiredAt := u.HiredAt().Time()
-	snap := &Snapshot{User: u, Vacations: vacations, Shifts: shifts, calc: s.calc, balanceRepo: s.balanceRepo}
+	snap := &Snapshot{User: u, Vacations: vacations, Shifts: shifts, calc: s.calc}
 	stats, err := snap.Years(stored, nil, until)
 	if err != nil {
 		return nil, fmt.Errorf("work years: %w", err)
@@ -155,107 +151,8 @@ func ToWorkYear(number int, y vacation.YearStat) vacation.WorkYear {
 }
 
 // Balances — остатки квот по рабочим годам на дату at (см. vacation.BuildBalances).
-// Приоритет: persistent баланс из базы данных → fallback на legacy расчёт.
 func (s *Snapshot) Balances(at date.Date, capEarned bool) ([]vacation.YearBalance, error) {
-	if s.balanceRepo == nil {
-		return vacation.BuildBalances(s.Stats, s.Vacations, s.Holidays, at, s.calc, capEarned)
-	}
-
-	ctx := context.Background()
-
-	// 1. Получаем все persistent балансы из БД.
-	dbBalancesByYearStart := make(map[string]*vacation.Balance, len(s.Stats))
-	for _, stat := range s.Stats {
-		bal, err := s.balanceRepo.GetByUserIDAndYearStart(ctx, s.User.ID(), vacation.DateOf(stat.From))
-		if err != nil {
-			return nil, fmt.Errorf("get balance for year %s: %w", stat.From.Format("02.01.2006"), err)
-		}
-		if bal != nil {
-			dbBalancesByYearStart[vacation.DateOf(stat.From).ISO()] = bal
-		}
-	}
-
-	hasAnyDBBalance := false
-	for _, dbBal := range dbBalancesByYearStart {
-		if dbBal.Total() > 0 || dbBal.BaseRemaining > 0 || dbBal.SeniorityRemaining > 0 || dbBal.IrregularRemaining > 0 {
-			hasAnyDBBalance = true
-			break
-		}
-	}
-
-	// 2. Проверяем, есть ли хотя бы один не-persistent год.
-	allHaveDB := true
-	for _, stat := range s.Stats {
-		key := vacation.DateOf(stat.From).ISO()
-		bal, ok := dbBalancesByYearStart[key]
-		if !ok || bal.Total() == 0 && bal.BaseRemaining == 0 && bal.SeniorityRemaining == 0 && bal.IrregularRemaining == 0 {
-			allHaveDB = false
-			break
-		}
-	}
-
-	// 3. Если есть все балансы в БД и они ненулевые, используем только DB.
-	if allHaveDB && hasAnyDBBalance {
-		result := make([]vacation.YearBalance, 0, len(s.Stats))
-		for _, stat := range s.Stats {
-			if at.Time().Before(stat.From) {
-				continue
-			}
-			key := vacation.DateOf(stat.From).ISO()
-			dbBal, ok := dbBalancesByYearStart[key]
-			if !ok {
-				continue
-			}
-			remaining := map[vacation.Kind]int{
-				vacation.KindBase:      dbBal.BaseRemaining,
-				vacation.KindIrregular: dbBal.IrregularRemaining,
-				vacation.KindSeniority: dbBal.SeniorityRemaining,
-			}
-			full := make(map[vacation.Kind]int, len(remaining))
-			for k, n := range remaining {
-				full[k] = n
-			}
-			result = append(result, vacation.YearBalance{
-				Year:      stat,
-				Remaining: remaining,
-				Full:      full,
-			})
-		}
-		return result, nil
-	}
-
-	// 4. Fallback: смешанный режим. Для годов без DB баланса используем legacy расчёт.
-	legacy, err := vacation.BuildBalances(s.Stats, s.Vacations, s.Holidays, at, s.calc, capEarned)
-	if err != nil {
-		return nil, err
-	}
-
-	result := make([]vacation.YearBalance, 0, len(legacy))
-	for _, lb := range legacy {
-		key := vacation.DateOf(lb.Year.From).ISO()
-		dbBal, hasDB := dbBalancesByYearStart[key]
-		if hasDB && dbBal != nil && dbBal.Total() > 0 {
-			// Используем persistent баланс вместо legacy.
-			remaining := map[vacation.Kind]int{
-				vacation.KindBase:      dbBal.BaseRemaining,
-				vacation.KindIrregular: dbBal.IrregularRemaining,
-				vacation.KindSeniority: dbBal.SeniorityRemaining,
-			}
-			full := make(map[vacation.Kind]int, len(remaining))
-			for k, n := range remaining {
-				full[k] = n
-			}
-			result = append(result, vacation.YearBalance{
-				Year:      lb.Year,
-				Remaining: remaining,
-				Full:      full,
-			})
-		} else {
-			result = append(result, lb)
-		}
-	}
-
-	return result, nil
+	return vacation.BuildBalances(s.Stats, s.Vacations, s.Holidays, at, s.calc, capEarned)
 }
 
 // YearOf — рабочий год, в который попадает дата d.
@@ -283,5 +180,5 @@ func (s *Snapshot) Warnings(today date.Date) ([]string, error) {
 
 // Discrepancies — расхождения в учёте отпусков (см. vacation.Discrepancies).
 func (s *Snapshot) Discrepancies() []string {
-	return vacation.Discrepancies(s.Stats, s.Vacations, s.Holidays, vacation.DateOf(time.Now()))
+	return vacation.Discrepancies(s.Stats, s.Vacations, s.Holidays)
 }

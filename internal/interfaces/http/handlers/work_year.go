@@ -10,6 +10,7 @@ import (
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/user/set_work_year"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/user/work_years"
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
+	"github.com/handsome-red/vacation-calculation/internal/domain/user"
 	authmiddleware "github.com/handsome-red/vacation-calculation/internal/interfaces/http/middleware"
 )
 
@@ -80,10 +81,10 @@ func (h *WorkYearHandler) Set(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *WorkYearHandler) renderError(w http.ResponseWriter, r *http.Request, err error) {
-	if IsUserNotFound(err) {
-		h.logger.Error(r.Context(), "work years not found", "error", err)
-		http.Error(w, RenderErrorText(err), http.StatusNotFound)
+	if errors.Is(err, user.ErrUserNotFound) {
+		http.Error(w, "Сотрудник не найден", http.StatusNotFound)
 		return
 	}
-	RenderUserError(w, r, h.logger, "work years", err)
+	h.logger.Error(r.Context(), "work years failed", "error", err)
+	http.Error(w, "Internal server error", http.StatusInternalServerError)
 }

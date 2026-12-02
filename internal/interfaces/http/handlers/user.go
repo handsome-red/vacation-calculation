@@ -21,7 +21,6 @@ import (
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/user/edit_form"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/user/get_user"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/user/list_users"
-	"github.com/handsome-red/vacation-calculation/internal/domain/auth"
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
 	"github.com/handsome-red/vacation-calculation/internal/domain/user"
 	"github.com/handsome-red/vacation-calculation/internal/domain/vacation"
@@ -65,12 +64,7 @@ func (h *UserHandler) GetUser(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	view, err := h.getUser.Handle(r.Context(), get_user.Query{UserID: id})
 	if err != nil {
-		if IsUserNotFound(err) {
-			h.logger.Error(r.Context(), "get user failed", "user_id", id, "error", err)
-			http.Error(w, RenderErrorText(err), http.StatusNotFound)
-			return
-		}
-		RenderUserError(w, r, h.logger, "get user", err)
+		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, view)
@@ -80,8 +74,7 @@ func (h *UserHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 	caller, _ := authmiddleware.CallerFromContext(r.Context())
 	view, err := h.listUsers.Handle(r.Context(), list_users.Query{Caller: caller})
 	if err != nil {
-		h.logger.Error(r.Context(), "list users failed", "error", err)
-		http.Error(w, RenderErrorText(err), http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, view)
@@ -372,16 +365,16 @@ func (h *UserHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *UserHandler) renderEditError(w http.ResponseWriter, r *http.Request, err error) {
-	if IsUserNotFound(err) {
-		h.logger.Error(r.Context(), "edit user not found", "error", err)
-		http.Error(w, RenderErrorText(err), http.StatusNotFound)
+	if errors.Is(err, user.ErrUserNotFound) {
+		http.Error(w, "Сотрудник не найден", http.StatusNotFound)
 		return
 	}
 	if errors.Is(err, update_user.ErrForbidden) {
 		http.Error(w, "Доступ запрещён", http.StatusForbidden)
 		return
 	}
-	RenderUserError(w, r, h.logger, "edit user", err)
+	h.logger.Error(r.Context(), "edit user failed", "error", err)
+	http.Error(w, "Internal server error", http.StatusInternalServerError)
 }
 
 func (h *UserHandler) DeactivateUser(w http.ResponseWriter, r *http.Request) {
@@ -427,71 +420,4 @@ func (h *UserHandler) writeJSON(w http.ResponseWriter, status int, payload any) 
 
 func (h *UserHandler) writeError(w http.ResponseWriter, status int, msg string) {
 	h.writeJSON(w, status, map[string]string{"error": msg})
-}
-
-// ============================================================================
-// Error handling helpers — package-level functions для детального отображения
-// цепочки ошибок. Вызываются из всех обработчиков пакета handlers без импорта.
-// ============================================================================
-
-// errorChain собирает все ошибки из цепочки обёрток и возвращает массив строк:
-// самая внутренняя причина → путь обработки → верхний уровень.
-func errorChain(err error) []string {
-	if err == nil {
-		return nil
-	}
-	var chains []string
-	for e := err; e != nil; e = unwrapErr(e) {
-		chains = append(chains, e.Error())
-	}
-	// Разворачиваем: от самой внутренней причины к внешней.
-	for i, j := 0, len(chains)-1; i < j; i, j = i+1, j-1 {
-		chains[i], chains[j] = chains[j], chains[i]
-	}
-	return chains
-}
-
-func unwrapErr(err error) error {
-	type causer interface {
-		Unwrap() error
-	}
-	if c, ok := err.(causer); ok {
-		return c.Unwrap()
-	}
-	return nil
-}
-
-// RenderErrorText формирует читаемое сообщение для пользователя из цепочки
-// ошибок: «причина → действие». Если одна ошибка — только она.
-func RenderErrorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	chains := errorChain(err)
-	if len(chains) <= 1 {
-		return chains[0]
-	}
-	cause := chains[0]
-	top := chains[len(chains)-1]
-	if cause == top {
-		return cause
-	}
-	return fmt.Sprintf("%s → %s", cause, top)
-}
-
-// IsUserNotFound проверяет, что ошибка означает отсутствие сотрудника.
-func IsUserNotFound(err error) bool {
-	return errors.Is(err, user.ErrUserNotFound) || errors.Is(err, auth.ErrUserNotFound)
-}
-
-// IsVacationNotFound проверяет, что ошибка означает отсутствие отпуска.
-func IsVacationNotFound(err error) bool {
-	return errors.Is(err, vacation.ErrVacationNotFound)
-}
-
-// RenderUserError показывает пользователю подробную ошибку через HTTP + логирует
-// полную цепочку в логгер. Используется там, где нельзя просто вернуть «not found».
-func RenderUserError(w http.ResponseWriter, r *http.Request, log ports.Logger, name string, err error) {
-	log.Error(r.Context(), fmt.Sprintf("%s failed", name), "error_chain", errorChain(err))
-	http.Error(w, RenderErrorText(err), http.StatusInternalServerError)
 }

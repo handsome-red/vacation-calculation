@@ -92,8 +92,6 @@ func DateOf(t time.Time) date.Date {
 // BuildBalances считает остатки квот по рабочим годам, начавшимся не позже at.
 // При capEarned для года, в который попадает at, доступны только дни,
 // заработанные к этой дате; иначе — вся годовая норма.
-// Старые годы старше maxWarningAgeMonths+36 месяцев после начала рабочего года
-// исключаются из legacy расчёта: они считаются окончательно урегулированными.
 func BuildBalances(
 	stats []YearStat,
 	vacations []*Vacation,
@@ -107,12 +105,6 @@ func BuildBalances(
 	for _, s := range stats {
 		if at.Time().Before(s.From) {
 			break
-		}
-
-		// Скрывать старые годы старше maxWarningAge+36 мес после старта рабочего года.
-		startAgeLimit := DateOf(s.From.AddDate(0, maxWarningAgeMonths+36, 0))
-		if at.After(startAgeLimit) {
-			continue
 		}
 
 		used := UsedDaysInYear(vacations, s, h)
