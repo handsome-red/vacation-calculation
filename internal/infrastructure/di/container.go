@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/auth/login"
+	"github.com/handsome-red/vacation-calculation/internal/application/commands/balance/update_balance"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/calendar/new_exception"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/schedule/approve_schedule"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/shift/create_shift"
@@ -85,6 +86,7 @@ type Container struct {
 	UserEditFormUseCase    *edit_form.Handler
 	WorkYearsUseCase       *work_years.Handler
 	GetBalanceUseCase	*get_balance.Handler
+	UpdateBalanceUseCase *update_balance.Handler
 	SetWorkYearUseCase     *set_work_year.Handler
 	// Сохранение закончившихся рабочих лет: при запуске и раз в сутки.
 	FreezeWorkYearsUseCase *freeze_work_years.Handler
@@ -162,7 +164,8 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 
 	leaveService := leavecalc.NewService(userRepo, vacationRepo, shiftRepo, calendarDayRepo, openingRepo, workYearRepo, wc)
 	workYearsUseCase := work_years.NewHandler(userRepo, leaveService)
-	getBalanceUseCase := get_balance.NewHandler()
+	getBalanceUseCase := get_balance.NewHandler(userRepo, leaveService)
+	updateBalanceUseCase := update_balance.NewHandler(userRepo, openingRepo, leaveService)
 	setWorkYearUseCase := set_work_year.NewHandler(userRepo, workYearRepo, leaveService)
 	freezeWorkYearsUseCase := freeze_work_years.NewHandler(userRepo, leaveService, log)
 
@@ -273,6 +276,7 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 		ScheduleRenderer:            docx.NewScheduleRenderer(),
 		ShiftFormUseCase:            shiftFormUseCase,
 		GetBalanceUseCase:           getBalanceUseCase,
+		UpdateBalanceUseCase: updateBalanceUseCase,
 	}, nil
 }
 

@@ -109,6 +109,7 @@ func NewRouter(
 	)
 	r.balanceHandler = handlers.NewBalanceHandler(
 		container.GetBalanceUseCase,
+		container.UpdateBalanceUseCase,
 		templates,
 		logger,
 	)
@@ -223,6 +224,7 @@ func (r *Router) registerAPI(mux chi.Router) {
 
 	if r.balanceHandler != nil {
 		mux.With(selfOrManager).Get("/users/{userId}/balance", r.balanceHandler.GetBalance)
+		mux.With(selfOrManager).Patch("/users/{userId}/balance", r.balanceHandler.UpdateBalance)
 	}
 
 	if r.scheduleHandler != nil {
@@ -255,6 +257,8 @@ func (r *Router) registerAdmin(mux chi.Router) {
 	mux.Post("/schedule/approve", r.scheduleHandler.Approve)
 
 	mux.Get("/bids", r.vacationHandler.GetBidsPage) // TODO
+
+	// mux.Get()
 
 	// Журнал изменений — в пределах теротделов руководителя.
 	mux.Get("/audit", r.auditHandler.Page)

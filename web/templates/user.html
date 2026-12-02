@@ -5,6 +5,11 @@
 {{define "content"}}
     <div class="container">
 
+    <h1 style="margin: 0 0 16px 0;">
+        {{.LastName}} {{.FirstName}}{{if .MiddleName}} {{.MiddleName}}{{end}}
+    </h1>
+
+
     <div class="tabs-nav" style="margin-bottom: 16px; display: flex; gap: 8px;">
         <button type="button" class="tab-btn active" data-target="tab-stats">Статистика</button>
         <button type="button" class="tab-btn" data-target="tab-vacations">Отпуска</button>
@@ -332,19 +337,16 @@ async function loadBalance() {
     container.innerHTML = '<p class="muted">Загрузка баланса...</p>';
 
     try {
-        // Укажите актуальный URL вашей API-ручки для баланса
-        const response = await fetch(`/vacations/api/v1/users/${userId}/balance`, {
+        const response = await fetch(`/vacations/api/v1/users/${encodeURIComponent(userId)}/balance`, {
             headers: { 'Accept': 'application/json' }
         });
 
         const data = await response.json();
-
         if (!response.ok) {
             throw new Error(data.error || `Ошибка сервера: ${response.status}`);
         }
 
-         const list = data.balances || [];
-
+        const list = data.balances || [];
         if (list.length === 0) {
             container.innerHTML = '<p>Нет данных о балансе</p>';
             balanceLoaded = true;
@@ -352,11 +354,11 @@ async function loadBalance() {
         }
 
         const rowsHtml = list.map(b => `
-            <tr>
+            <tr data-year-start="${b.year_start}" data-year-end="${b.year_end}">
                 <td>${b.year_start} — ${b.year_end}</td>
-                <td>${b.base}</td>
-                <td>${b.irregular}</td>
-                <td>${b.seniority}</td>
+                <td class="editable" data-field="base" data-original="${b.base}" title="Нажмите, чтобы изменить">${b.base}</td>
+                <td class="editable" data-field="irregular" data-original="${b.irregular}" title="Нажмите, чтобы изменить">${b.irregular}</td>
+                <td class="editable" data-field="seniority" data-original="${b.seniority}" title="Нажмите, чтобы изменить">${b.seniority}</td>
             </tr>
         `).join('');
 
@@ -372,14 +374,128 @@ async function loadBalance() {
                 </thead>
                 <tbody>${rowsHtml}</tbody>
             </table>
+            <div id="balance-actions" style="margin-top: 12px; display: none; gap: 8px;">
+                <button type="button" id="save-balance-btn">Сохранить</button>
+                <button type="button" id="cancel-balance-btn">Отмена</button>
+            </div>
         `;
 
+        setupBalanceEditing(container, userId);
         balanceLoaded = true;
     } catch (err) {
         container.innerHTML = `<p class="error">Не удалось загрузить баланс: ${err.message}</p>`;
     }
 }
 
+function setupBalanceEditing(container, userId) {
+    const tbody = container.querySelector('tbody');
+    const actionsBar = container.querySelector('#balance-actions');
+    const saveBtn = container.querySelector('#save-balance-btn');
+    const cancelBtn = container.querySelector('#cancel-balance-btn');
+
+    const checkChanges = () => {
+        const hasChanges = Array.from(tbody.querySelectorAll('td.editable')).some(td => {
+            const input = td.querySelector('input');
+            const currentVal = input ? input.value.trim() : td.textContent.trim();
+            return currentVal !== td.dataset.original;
+        });
+        actionsBar.style.display = hasChanges ? 'flex' : 'none';
+    };
+
+    tbody.addEventListener('click', (e) => {
+        const cell = e.target.closest('td.editable');
+        if (!cell || cell.querySelector('input')) return;
+
+        const currentValue = cell.textContent.trim();
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = '0';
+        input.step = '1';
+        input.value = currentValue;
+        input.className = 'balance-input';
+
+        cell.textContent = '';
+        cell.appendChild(input);
+        input.focus();
+        input.select();
+
+        input.addEventListener('input', () => {
+            const isChanged = input.value.trim() !== cell.dataset.original;
+            cell.classList.toggle('is-modified', isChanged);
+            checkChanges();
+        });
+
+        input.addEventListener('blur', () => {
+            const newVal = input.value.trim() === '' ? cell.dataset.original : input.value.trim();
+            cell.textContent = newVal;
+            cell.classList.toggle('is-modified', newVal !== cell.dataset.original);
+            checkChanges();
+        });
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                input.blur();
+            } else if (e.key === 'Escape') {
+                input.value = cell.dataset.original;
+                input.blur();
+            }
+        });
+    });
+
+    cancelBtn.addEventListener('click', () => {
+        tbody.querySelectorAll('td.editable').forEach(td => {
+            td.textContent = td.dataset.original;
+            td.classList.remove('is-modified');
+        });
+        actionsBar.style.display = 'none';
+    });
+
+    saveBtn.addEventListener('click', async () => {
+        const updatedRows = [];
+
+        tbody.querySelectorAll('tr').forEach(row => {
+            const cells = row.querySelectorAll('td.editable');
+            const isRowModified = Array.from(cells).some(td => td.textContent.trim() !== td.dataset.original);
+
+            if (isRowModified) {
+                const rowData = { year_start: row.dataset.yearStart };
+                cells.forEach(td => {
+                    rowData[td.dataset.field] = Number(td.textContent.trim());
+                });
+                updatedRows.push(rowData);
+            }
+        });
+
+        if (updatedRows.length === 0) return;
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Сохранение...';
+
+        try {
+            const response = await fetch(`/vacations/api/v1/users/${encodeURIComponent(userId)}/balance`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({ balances: updatedRows })
+            });
+
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.error || `Ошибка сервера: ${response.status}`);
+            }
+
+            // Перезагружаем таблицу с сервера, чтобы отобразить актуальное состояние
+            await loadBalance();
+        } catch (err) {
+            alert(`Не удалось сохранить баланс: ${err.message}`);
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Сохранить';
+        }
+    });
+}
 
 async function renderVacationsStub(showAll = false) {
     const tab = document.getElementById('tab-vacations');

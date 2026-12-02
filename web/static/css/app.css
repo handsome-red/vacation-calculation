@@ -739,3 +739,37 @@ textarea:focus-visible,
     .calendar { grid-template-columns: 1fr; }
     .schedule-actions { flex-wrap: wrap; }
 }
+
+td.editable {
+    cursor: pointer;
+    transition: background-color 0.15s;
+}
+td.editable:hover {
+    background-color: #f4f6f8;
+}
+/* Подсветка ячеек, которые изменили, но еще не сохранили */
+td.editable.is-modified {
+    background-color: #fff8db;
+    font-weight: 600;
+}
+
+.balance-input {
+    width: 70px;
+    padding: 4px 6px;
+    font-size: inherit;
+    font-family: inherit;
+    box-sizing: border-box;
+    text-align: left;
+}
+
+/* Убираем стрелки вверх/вниз в Chrome, Safari, Edge */
+.balance-input::-webkit-outer-spin-button,
+.balance-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* Убираем стрелки в Firefox */
+.balance-input {
+    -moz-appearance: textfield;
+}
