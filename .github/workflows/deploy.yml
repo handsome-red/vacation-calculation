@@ -1,0 +1,78 @@
+name: Build in Cloud and Deploy to Local Windows
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  # Этап 1: Сборка в облаке GitHub (где есть Go и GCC для CGO)
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Скачивание исходного кода
+        uses: actions/checkout@v4
+
+      - name: Настройка Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Компиляция app.exe с поддержкой CGO (SQLite)
+        shell: powershell
+        env:
+          CGO_ENABLED: 1
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          go build -o app.exe ./cmd/api/main.go
+
+      - name: Передача готового app.exe на этап деплоя
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-binary
+          path: app.exe
+          retention-days: 1
+
+  # Этап 2: Доставка и перезапуск на вашем локальном сервере
+  deploy:
+    needs: build
+    runs-on: self-hosted
+
+    steps:
+      - name: Получение свежей папки web
+        uses: actions/checkout@v4
+
+      - name: Скачивание скомпилированного app.exe
+        uses: actions/download-artifact@v4
+        with:
+          name: app-binary
+          path: ${{ github.workspace }}\build_output
+
+      - name: Остановка текущего app.exe
+        shell: powershell
+        run: |
+          Stop-Process -Name "app" -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+
+      - name: Обновление app.exe и папки web в C:\site
+        shell: powershell
+        run: |
+          $destination = "C:\site"
+
+          if (!(Test-Path -Path $destination)) {
+            New-Item -ItemType Directory -Force -Path $destination
+          }
+
+          # Заменяем исполняемый файл
+          Copy-Item -Path "${{ github.workspace }}\build_output\app.exe" -Destination "$destination\app.exe" -Force
+
+          # Зеркалируем папку web (папка C:\site\data и .env остаются нетронутыми)
+          robocopy "${{ github.workspace }}\web" "$destination\web" /MIR
+          if ($LASTEXITCODE -lt 8) { exit 0 } else { exit $LASTEXITCODE }
+
+      - name: Запуск обновленного app.exe
+        shell: powershell
+        run: |
+          Start-Process -FilePath "C:\site\app.exe" -WorkingDirectory "C:\site" -WindowStyle Hidden
