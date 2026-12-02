@@ -42,20 +42,36 @@ func (h *Handler) Handle(ctx context.Context, cmd Command, caller auth.Caller) (
 		return nil, err
 	}
 
-	now := time.Now()
 	newVacations := make([]*vacation.Vacation, 0, len(res.Allocations))
 	ids := make([]string, 0, len(res.Allocations))
+
 	for _, a := range res.Allocations {
-		vacationID := vacation.NewVacationID()
-		v, err := vacation.NewVacation(vacationID, userID, a.Kind, a.Start, a.End, a.WorkYearStart, now)
+		vacationPeriod, err := vacation.NewPeriod(a.Start, a.End)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", vacation.ErrInvalidInput, err)
 		}
+
+		workYearPeriod, err := vacation.NewPeriod(a.WorkYearStart, a.WorkYearEnd)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", vacation.ErrInvalidInput, err)
+		}
+
+		vacationID := vacation.NewVacationID()
+		v, err := vacation.NewVacation(
+			vacationID,
+			userID,
+			a.Kind,
+			vacationPeriod,
+			workYearPeriod,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", vacation.ErrInvalidInput, err)
+		}
+
 		newVacations = append(newVacations, v)
 		ids = append(ids, vacationID.String())
 	}
 
-	// TODO: SaveBatch — одной транзакцией. Пока цикл:
 	for _, v := range newVacations {
 		if err := h.vacationRepo.Save(ctx, v); err != nil {
 			return nil, fmt.Errorf("failed to save vacation: %w", err)

@@ -1,115 +1,80 @@
-// internal/interfaces/http/handlers/balance_handler.go — страница редактирования остатков
-// дней отпуска рабочего года сотрудника (администратор и руководители).
 package handlers
 
 import (
-	"errors"
+	"encoding/json"
 	"net/http"
-	"strconv"
 
-	"github.com/go-chi/chi/v5"
-
-	"github.com/handsome-red/vacation-calculation/internal/application/commands/user/update_vacation_balance"
+	"github.com/handsome-red/vacation-calculation/internal/application/commands/balance/update_balance"
+	"github.com/handsome-red/vacation-calculation/internal/application/queries/balance/get_balance"
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
-	authmiddleware "github.com/handsome-red/vacation-calculation/internal/interfaces/http/middleware"
 )
 
 type BalanceHandler struct {
-	getForEdit *update_vacation_balance.Handler
-	update     *update_vacation_balance.Handler
-	templates  *Templates
-	logger     ports.Logger
+	getBalanceUseCase		*get_balance.Handler
+	updateBalanceUseCase	*update_balance.Handler
+	templates               *Templates
+	logger                  ports.Logger
 }
 
 func NewBalanceHandler(
-	getForEdit *update_vacation_balance.Handler,
-	update *update_vacation_balance.Handler,
-	templates *Templates,
-	logger ports.Logger,
+	getBalanceUseCase		*get_balance.Handler,
+	updateBalanceUseCase	*update_balance.Handler,
+	templates               *Templates,
+	logger                  ports.Logger,
 ) *BalanceHandler {
 	return &BalanceHandler{
-		getForEdit: getForEdit,
-		update:     update,
-		templates:  templates,
-		logger:     logger,
+		getBalanceUseCase: getBalanceUseCase,
+		updateBalanceUseCase: updateBalanceUseCase,
+		templates:         templates,
+		logger:            logger,
 	}
 }
 
-// Page — HTML-страница редактирования остатков дней отпуска за рабочий год.
-func (h *BalanceHandler) Page(w http.ResponseWriter, r *http.Request) {
-	userID := chi.URLParam(r, "id")
-	yearStart := chi.URLParam(r, "yearStart")
+func (h *BalanceHandler) GetBalance(w http.ResponseWriter, r *http.Request) {
+	userID := r.PathValue("userId")
+	if userID == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "userId is required"})
+		return
+	}
 
-	dto, err := h.getForEdit.GetForEdit(r.Context(), userID, yearStart)
+	result, err := h.getBalanceUseCase.Handle(r.Context(), get_balance.Query{UserID: userID})
 	if err != nil {
-		h.renderError(w, r, err)
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
-	if err := h.templates.Render(w, "balances.html", dto); err != nil {
-		h.logger.Error(r.Context(), "render balances page failed", "error", err)
-	}
+
+	_ = json.NewEncoder(w).Encode(result)
 }
 
-// Update — POST-обработчик сохранения изменённых остатков.
-func (h *BalanceHandler) Update(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "invalid form", http.StatusBadRequest)
+func (h *BalanceHandler) UpdateBalance(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	userID := r.PathValue("userId")
+	if userID == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "userId is required"})
 		return
 	}
 
-	id := chi.URLParam(r, "id")
-	yearStart := chi.URLParam(r, "yearStart")
-
-	cmd := update_vacation_balance.Command{
-		UserID:          id,
-		WorkYearStart:   yearStart,
-		BaseDays:        parseInt(r.FormValue("base_days")),
-		SeniorityDays:   parseInt(r.FormValue("seniority_days")),
-		IrregularDays:   parseInt(r.FormValue("irregular_days")),
+	var cmd update_balance.Command
+	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "некорректный формат запроса"})
+		return
 	}
+	cmd.UserID = userID
 
-	err := h.update.Handle(r.Context(), cmd)
-	if err == nil {
-		admin, ok := authmiddleware.UserFromContext(r.Context())
-		var adminName string
-		if ok && admin != nil {
-			adminName = admin.LastName() + " " + admin.FirstName()
+	if err := h.updateBalanceUseCase.Handle(r.Context(), cmd); err != nil {
+		if h.logger != nil {
+			h.logger.Error(r.Context(), "update balance", "user_id", userID, "error", err)
 		}
-		h.logger.Info(r.Context(), "vacation balance updated",
-			"user_id", id,
-			"work_year_start", yearStart,
-			"admin_name", adminName,
-		)
-		http.Redirect(w, r, "/vacations/users/"+id+"/balances/"+yearStart, http.StatusSeeOther)
-		return
-	}
-	if !errors.Is(err, update_vacation_balance.ErrInvalidInput) {
-		h.renderError(w, r, err)
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
 
-	dto, verr := h.getForEdit.GetForEdit(r.Context(), id, yearStart)
-	if verr != nil {
-		h.renderError(w, r, verr)
-		return
-	}
-	dto.Error = err.Error()
-	w.WriteHeader(http.StatusBadRequest)
-	if err := h.templates.Render(w, "balances.html", dto); err != nil {
-		h.logger.Error(r.Context(), "render balances page with error failed", "error", err)
-	}
-}
-
-func (h *BalanceHandler) renderError(w http.ResponseWriter, r *http.Request, err error) {
-	if IsUserNotFound(err) {
-		h.logger.Error(r.Context(), "get balance page failed", "error", err)
-		http.Error(w, RenderErrorText(err), http.StatusNotFound)
-		return
-	}
-	RenderUserError(w, r, h.logger, "balances", err)
-}
-
-func parseInt(s string) int {
-	v, _ := strconv.Atoi(s)
-	return v
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }

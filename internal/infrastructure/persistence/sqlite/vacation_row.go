@@ -2,7 +2,6 @@
 package sqlite
 
 import (
-	"database/sql"
 	"fmt"
 	"time"
 
@@ -19,7 +18,7 @@ type vacationRow struct {
 	EndDate         date.Date      `db:"end_date"`
 	Kind            string         `db:"kind"`
 	WorkYearStart   date.Date      `db:"work_year_start"`
-	TransferredFrom sql.NullString `db:"transferred_from"`
+	WorkYearEnd     date.Date      `db:"work_year_end"`
 	Status          string         `db:"status"`
 	CreatedAt       string         `db:"created_at"`
 	UpdatedAt       string         `db:"updated_at"`
@@ -41,9 +40,15 @@ func (r vacationRow) toDomain() (*vacation.Vacation, error) {
 		return nil, fmt.Errorf("invalid user id: %w", err)
 	}
 
-	startDate := r.StartDate
+	vacationPeriod, err := vacation.NewPeriod(r.StartDate, r.EndDate)
+	if err != nil {
+		return nil, fmt.Errorf("invalid vacation period: %w", err)
+	}
 
-	endDate := r.EndDate
+	workYearPeriod, err := vacation.NewPeriod(r.WorkYearStart, r.WorkYearEnd)
+	if err != nil {
+		return nil, fmt.Errorf("invalid work year period: %w", err)
+	}
 
 	kind, err := vacation.NewKind(r.Kind)
 	if err != nil {
@@ -65,22 +70,13 @@ func (r vacationRow) toDomain() (*vacation.Vacation, error) {
 		return nil, fmt.Errorf("invalid updated_at: %w", err)
 	}
 
-	var transferredFrom vacation.VacationID
-	if r.TransferredFrom.Valid {
-		if transferredFrom, err = vacation.ParseVacationID(r.TransferredFrom.String); err != nil {
-			return nil, fmt.Errorf("invalid transferred_from: %w", err)
-		}
-	}
-
-	return vacation.ReconstructVacation(vacation.VacationParams{
-		TransferredFrom: transferredFrom,
+	return vacation.ReconstructVacation(vacation.ReconstructVacationParams{
 		ID:              vacationID,
 		UserID:          userID,
-		StartDate:       startDate,
-		EndDate:         endDate,
-		WorkYearStart:   r.WorkYearStart,
+		Status:          status,
 		Kind:            kind,
-		VacationStatus:  status,
+		VacationPeriod:  vacationPeriod,
+		WorkYearPeriod:  workYearPeriod,
 		CreatedAt:       createdAt.UTC(),
 		UpdatedAt:       updatedAt.UTC(),
 	}), nil

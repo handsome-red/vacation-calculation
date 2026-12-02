@@ -14,6 +14,7 @@ import (
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/change_status"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/create_vacations"
 	"github.com/handsome-red/vacation-calculation/internal/application/commands/vacation/delete_vacation"
+	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/bids_page"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/export_report"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/get_user_vacations"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/get_vacation_form"
@@ -23,6 +24,7 @@ import (
 	"github.com/handsome-red/vacation-calculation/internal/domain/user"
 	"github.com/handsome-red/vacation-calculation/internal/domain/vacation"
 	"github.com/handsome-red/vacation-calculation/internal/interfaces/http/middleware"
+	authmiddleware "github.com/handsome-red/vacation-calculation/internal/interfaces/http/middleware"
 )
 
 type quotaDTO struct {
@@ -43,12 +45,23 @@ type appData struct {
 	YearStats     []yearStatDTO `json:"yearStats"`
 }
 
+type userVacationsResponse struct {
+	CanManage bool                           `json:"can_manage"`
+	UserID    string                         `json:"user_id"`
+	Vacations []get_user_vacations.Vacations `json:"vacations"`
+	Hidden    int                            `json:"hidden"`
+	Opening   []get_user_vacations.OpeningRow `json:"opening"`
+	ShowAll   bool                           `json:"show_all"`
+	Statuses  []vacationStatusOption         `json:"statuses"`
+}
+
 type vacationStatusOption struct {
 	Code  string
 	Label string
 }
 
 type VacationHandler struct {
+	bidsPageUseCase			*bids_page.Handler
 	createVacationUseCase   *create_vacations.Handler
 	approveVacationUseCase  *approve_vacation.Handler
 	changeStatusUseCase     *change_status.Handler
@@ -61,6 +74,7 @@ type VacationHandler struct {
 }
 
 func NewVacationHandler(
+	bidsPageUseCase			*bids_page.Handler,
 	createVacationUseCase *create_vacations.Handler,
 	approveVacationUseCase *approve_vacation.Handler,
 	changeStatusUseCase *change_status.Handler,
@@ -72,6 +86,7 @@ func NewVacationHandler(
 	logger ports.Logger,
 ) *VacationHandler {
 	return &VacationHandler{
+		bidsPageUseCase:		bidsPageUseCase,
 		createVacationUseCase:   createVacationUseCase,
 		approveVacationUseCase:  approveVacationUseCase,
 		changeStatusUseCase:     changeStatusUseCase,
@@ -84,12 +99,11 @@ func NewVacationHandler(
 	}
 }
 
-func (h *VacationHandler) GetVacations(w http.ResponseWriter, r *http.Request) {
+func (h *VacationHandler) loadUserVacations(r *http.Request) (*userVacationsResponse, int, error) {
 	id := r.PathValue("userId")
 	userID, err := user.ParseUserID(id)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+		return nil, http.StatusBadRequest, err
 	}
 	showAll := r.URL.Query().Get("all") == "1"
 	result, err := h.getUserVacationsUseCase.Handle(r.Context(), get_user_vacations.Query{
@@ -97,24 +111,42 @@ func (h *VacationHandler) GetVacations(w http.ResponseWriter, r *http.Request) {
 		All:    showAll,
 	})
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return nil, http.StatusInternalServerError, err
 	}
 
-	data := map[string]any{
-		"CanManage": managesTarget(r, userID.String()),
-		"UserID":    userID.String(),
-		"Vacations": result.Vacations,
-		"Hidden":    result.Hidden,
-		"Opening":   result.Opening,
-		"ShowAll":   showAll,
-		"Statuses": []vacationStatusOption{
+	return &userVacationsResponse{
+		CanManage: managesTarget(r, userID.String()),
+		UserID:    userID.String(),
+		Vacations: result.Vacations,
+		Hidden:    result.Hidden,
+		Opening:   result.Opening,
+		ShowAll:   showAll,
+		Statuses: []vacationStatusOption{
 			{vacation.StatusDraft.ISO(), vacation.StatusDraft.String()},
 			{vacation.StatusApproved.ISO(), vacation.StatusApproved.String()},
 			{vacation.StatusCancelled.ISO(), vacation.StatusCancelled.String()},
 		},
-	}
+	}, http.StatusOK, nil
+}
 
+func (h *VacationHandler) GetVacations(w http.ResponseWriter, r *http.Request) {
+	data, status, err := h.loadUserVacations(r)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func (h *VacationHandler) GetVacationsPage(w http.ResponseWriter, r *http.Request) {
+	data, status, err := h.loadUserVacations(r)
+	if err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
 	if err := h.templates.Render(w, "vacations.html", data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -282,7 +314,7 @@ func (h *VacationHandler) VacationLimit(w http.ResponseWriter, r *http.Request) 
 // Маршруты под RequireSelfOrManager пускают к чужим данным только тех, кто ими
 // управляет; к своим — всех, тогда права зависят от теротделов самого смотрящего.
 func managesTarget(r *http.Request, targetID string) bool {
-	u, ok := middleware.UserFromContext(r.Context())
+	u, ok := authmiddleware.UserFromContext(r.Context())
 	if !ok || u == nil {
 		return false
 	}
@@ -387,7 +419,7 @@ func (h *VacationHandler) ApproveVacation(w http.ResponseWriter, r *http.Request
 	}
 
 	h.logger.Info(r.Context(), "vacation approved successfully")
-	redirectURL := "/schedule"
+	redirectURL := "/api/v1/users/" + userID + "/vacations"
 	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
 }
 
@@ -411,34 +443,29 @@ func (h *VacationHandler) ChangeVacationStatus(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	http.Redirect(w, r, "/schedule", http.StatusSeeOther)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *VacationHandler) ExportReport(w http.ResponseWriter, r *http.Request) {
 	year := r.URL.Query().Get("year")
+
 	if year == "" {
 		http.Error(w, "не указан год", http.StatusBadRequest)
 		return
 	}
-	var yr int
-	if _, err := fmt.Sscanf(year, "%04d", &yr); err != nil || yr == 0 {
-		http.Error(w, "некорректный год", http.StatusBadRequest)
-		return
-	}
 
 	data, err := h.exportReportUseCase.Handle(r.Context(), export_report.Query{
-		Year:         yr,
-		DistrictCode: r.URL.Query().Get("district"),
+		Year:         0,
+		DistrictCode: "",
 	})
 	if err != nil {
-		h.logger.Error(r.Context(), "export vacation report failed", "error", err)
-		http.Error(w, RenderErrorText(err), http.StatusInternalServerError)
+		h.logger.Info(r.Context(), "export vacation repor", "error", err)
+		http.Error(w, "не удалось сформировать отчёт", http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", `attachment; filename="vacations_` + year + `.xlsx"`)
-	_, _ = w.Write(data)
+	// TODO
+	_ = data
 }
 
 // DeleteVacation удаляет запись отпуска из базы (ошибочно внесённую). В журнал
@@ -457,5 +484,27 @@ func (h *VacationHandler) DeleteVacation(w http.ResponseWriter, r *http.Request)
 	}
 	middleware.AuditDetail(r.Context(), fmt.Sprintf("%s, %s–%s, статус: %s", v.Kind().Label(),
 		v.StartDate().Time().Format("02.01.2006"), v.EndDate().Time().Format("02.01.2006"), v.Status().String()))
-	http.Redirect(w, r, "/schedule", http.StatusSeeOther)
+	http.Redirect(w, r, "/vacations/api/v1/users/"+cmd.UserID+"/vacations", http.StatusSeeOther)
+}
+
+func (h *VacationHandler) GetBids(w http.ResponseWriter, r *http.Request) {
+	result, err := h.bidsPageUseCase.Handle(r.Context(), bids_page.Query{})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(result)
+}
+
+func (h *VacationHandler) GetBidsPage(w http.ResponseWriter, r *http.Request) {
+	data, err := h.bidsPageUseCase.Handle(r.Context(), bids_page.Query{})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := h.templates.Render(w, "bids.html", data); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
 }

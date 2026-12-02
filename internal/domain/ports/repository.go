@@ -100,11 +100,6 @@ type ReminderRepository interface {
 	MarkSent(ctx context.Context, userID user.UserID, start, end date.Date, recipient, email string, at time.Time) error
 }
 
-type TransferRepository interface {
-	Save(ctx context.Context, t vacation.Transfer) error
-	ListByUser(ctx context.Context, userID user.UserID) ([]vacation.Transfer, error)
-}
-
 // OpeningUsageRepository — дни, использованные до начала учёта в системе.
 type OpeningUsageRepository interface {
 	ListByUser(ctx context.Context, userID user.UserID) ([]vacation.OpeningUsage, error)

@@ -9,9 +9,9 @@ import (
 
 type Period struct {
 	// Kind — вид отпуска; KindAuto — распределить по квотам автоматически.
-	Kind  vacation.Kind
-	Start date.Date
-	End   date.Date
+	Kind  vacation.Kind `json:"kind"`
+	Start date.Date		`json:"startDate"`
+	End   date.Date		`json:"endDate"`
 }
 
 type Command struct {

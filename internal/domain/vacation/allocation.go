@@ -78,6 +78,7 @@ func (b YearBalance) Total() int {
 type Allocation struct {
 	Kind          Kind
 	WorkYearStart date.Date
+	WorkYearEnd   date.Date
 	Start         date.Date
 	End           date.Date
 	Days          int
@@ -185,11 +186,20 @@ func Allocate(periods []CreationPeriod, balances []YearBalance, h Holidays) ([]A
 					return nil, initial.notEnough(p.Kind, requested)
 				}
 				yearStart := DateOf(balances[yi].Year.From)
+				yearEnd := DateOf(balances[yi].Year.To)
+
 				if cur == nil || cur.Kind != kind || cur.WorkYearStart != yearStart {
 					if cur != nil {
 						out = append(out, *cur)
 					}
-					cur = &Allocation{Kind: kind, WorkYearStart: yearStart, Start: d}
+					cur = &Allocation{
+						Kind:          kind,
+						WorkYearStart: yearStart,
+						Start:         d,
+						WorkYearEnd:   yearEnd,
+						End:           date.Date{},
+						Days:          0,
+					}
 				}
 				cur.End = d
 				if !holiday {

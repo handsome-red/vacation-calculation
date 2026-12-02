@@ -63,7 +63,23 @@ func updateCommand(id user.UserID) update_user.Command {
 
 func addVacation(t *testing.T, db *sqlx.DB, id user.UserID, start, end date.Date) vacation.VacationID {
 	t.Helper()
-	v, err := vacation.NewVacation(vacation.NewVacationID(), id, vacation.KindBase, start, end, date.New(2020, time.January, 1), time.Now())
+
+	vacationPeriod, err := vacation.NewPeriod(start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	workYearPeriod, err := vacation.NewPeriod(date.New(2020, time.January, 1), date.New(2020, time.January, 5))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	balance, err := vacation.NewBalance(30, 3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v, err := vacation.NewVacation(vacation.NewVacationID(), id, vacation.KindBase, vacationPeriod, workYearPeriod, balance)
 	if err != nil {
 		t.Fatal(err)
 	}

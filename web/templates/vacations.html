@@ -18,14 +18,13 @@
                 <th>Вид отпуска</th>
                 <th>Рабочий год (с)</th>
                 <th>Статус</th>
-                <th>Перенос</th>
                 {{if .CanManage}}<th>Изменить статус</th>
                 <th>Действия</th>{{end}}
             </tr>
         </thead>
         <tbody>
             {{range $v := .Vacations}}
-            <tr{{if eq .StatusCode "TRANSFERRED"}} class="row-transferred"{{end}}>
+            <tr>
                 <td><span class="status-dot status-dot--{{.StatusCode}}" title="{{.Status}}"></span></td>
                 <td>{{.StartDate}}</td>
                 <td>{{.EndDate}}</td>
@@ -33,12 +32,6 @@
                 <td>{{.Kind}}</td>
                 <td>{{.WorkYear}}</td>
                 <td>{{.Status}}</td>
-                <td class="transfer-info">
-                    {{with .Transfer}}
-                    <div>{{.Summary}}</div>
-                    <div class="muted">{{.Date}} · {{.Reason}}</div>
-                    {{end}}
-                </td>
                 {{if $.CanManage}}
                 <td>
                     {{if ne .StatusCode "TRANSFERRED"}}
@@ -60,9 +53,6 @@
                         <button type="submit" class="btn btn-sm">Утвердить</button>
                     </form>
                     {{end}}
-                    {{if .IsActive}}
-                    <a class="btn btn-sm" href="/vacations/api/v1/users/{{$.UserID}}/vacations/{{.ID}}/transfer">Перенести</a>
-                    {{end}}
                     <form method="POST" action="/vacations/api/v1/users/{{$.UserID}}/vacations/{{.ID}}/delete" style="display:inline;"
                         data-confirm="Удалить из базы отпуск {{.StartDate}} — {{.EndDate}} ({{.Kind}})? Запись и история её переносов будут удалены без возможности восстановления. Чтобы сохранить историю, вместо удаления смените статус на «Отменён»."
                         data-confirm-label="Удалить" data-danger>
@@ -73,7 +63,7 @@
             </tr>
             {{else}}
             <tr>
-                <td colspan="{{if $.CanManage}}10{{else}}8{{end}}">Нет отпусков</td>
+                <td colspan="{{if $.CanManage}}9{{else}}7{{end}}">Нет отпусков</td>
             </tr>
             {{end}}
         </tbody>

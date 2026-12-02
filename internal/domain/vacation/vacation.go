@@ -1,6 +1,7 @@
 package vacation
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/handsome-red/vacation-calculation/internal/domain/date"
@@ -8,72 +9,58 @@ import (
 )
 
 type Vacation struct {
-	id        VacationID
-	status    VacationStatus
-	kind      Kind
-	userID    user.UserID
-	startDate date.Date
-	endDate   date.Date
-	// Начало рабочего года, из квоты которого списаны дни отпуска
-	workYearStart date.Date
-	// Отпуск, перенесённый на даты этой записи (пусто, если запись не результат переноса)
-	transferredFrom VacationID
-	createdAt       time.Time
-	updatedAt       time.Time
-}
+	id VacationID
 
-type VacationParams struct {
-	ID              VacationID
-	VacationStatus  VacationStatus
-	Kind            Kind
-	UserID          user.UserID
-	StartDate       date.Date
-	EndDate         date.Date
-	WorkYearStart   date.Date
-	TransferredFrom VacationID
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	userID user.UserID
+
+	status VacationStatus // Approve /Reject
+
+	kind Kind // Base / Irregular / Seniority
+	// Дата отпуска
+	vacationPeriod Period
+	// Рабочий год откуда берутся отпуска
+	workYearPeriod Period
+
+	createdAt time.Time
+	updatedAt time.Time
 }
 
 // Конструктор - создает валидный отпуск
+// NewVacation создает новую заявку на отпуск (с проверкой инвариантов)
 func NewVacation(
 	id VacationID,
 	userID user.UserID,
 	kind Kind,
-	startDate date.Date,
-	endDate date.Date,
-	workYearStart date.Date,
-	now time.Time,
+	vacationPeriod Period,
+	workYearPeriod Period,
 ) (*Vacation, error) {
 	if id.IsZero() {
-		return nil, ErrVacationIDEmpty
+		return nil, ErrEmptyVacationID
 	}
 	if userID.IsZero() {
-		return nil, ErrUserIDEmpty
+		return nil, ErrEmptyUserID
 	}
-	if startDate.IsZero() {
-		return nil, ErrStartDateEmpty
+	if !kind.IsValid() {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidVacationKind, kind)
 	}
-	if endDate.IsZero() {
-		return nil, ErrEndDateEmpty
+	if vacationPeriod.IsZero() {
+		return nil, ErrEmptyVacationPeriod
 	}
-	if endDate.Before(startDate) {
-		return nil, ErrEndDateBeforeStart
-	}
-	if workYearStart.IsZero() {
-		return nil, ErrWorkYearStartEmpty
+	if workYearPeriod.IsZero() {
+		return nil, ErrEmptyWorkYearPeriod
 	}
 
+	now := time.Now().UTC()
+
 	return &Vacation{
-		id:            id,
-		status:        StatusDraft,
-		userID:        userID,
-		startDate:     startDate,
-		endDate:       endDate,
-		kind:          kind,
-		workYearStart: workYearStart,
-		createdAt:     now.UTC(),
-		updatedAt:     now.UTC(),
+		id:             id,
+		userID:         userID,
+		status:         StatusDraft,
+		kind:           kind,
+		vacationPeriod: vacationPeriod,
+		workYearPeriod: workYearPeriod,
+		createdAt:      now,
+		updatedAt:      now,
 	}, nil
 }
 
@@ -81,11 +68,11 @@ func (v *Vacation) ChangePeriod(start, end date.Date, now time.Time) error {
 	if v.Status() != StatusDraft {
 		return ErrVacationNotEditable
 	}
-	if end.Before(start) {
-		return ErrEndDateBeforeStart
+	period, err := NewPeriod(start, end)
+	if err != nil {
+		return err
 	}
-	v.startDate = start
-	v.endDate = end
+	v.vacationPeriod = period
 	v.updatedAt = now.UTC()
 	return nil
 }
@@ -119,11 +106,6 @@ func (v *Vacation) MarkTransferred(now time.Time) error {
 	return nil
 }
 
-// LinkTransferredFrom связывает запись с отпуском, который на неё перенесли.
-func (v *Vacation) LinkTransferredFrom(id VacationID) {
-	v.transferredFrom = id
-}
-
 func (v *Vacation) ChangeStatus(status VacationStatus, now time.Time) error {
 	validatedStatus, err := NewVacationStatus(status.ISO())
 	if err != nil {
@@ -142,28 +124,36 @@ func (v *Vacation) ChangeStatus(status VacationStatus, now time.Time) error {
 func (v *Vacation) ID() VacationID                 { return v.id }
 func (v *Vacation) VacationStatus() VacationStatus { return v.Status() }
 func (v *Vacation) UserID() user.UserID            { return v.userID }
-func (v *Vacation) StartDate() date.Date           { return v.startDate }
-func (v *Vacation) EndDate() date.Date             { return v.endDate }
+func (v *Vacation) StartDate() date.Date           { return v.vacationPeriod.start }
+func (v *Vacation) EndDate() date.Date             { return v.vacationPeriod.end }
 func (v *Vacation) Status() VacationStatus         { return v.status }
 func (v *Vacation) CreatedAt() time.Time           { return v.createdAt }
 func (v *Vacation) UpdatedAt() time.Time           { return v.updatedAt }
 
 func (v *Vacation) Kind() Kind { return v.kind }
 
-func (v *Vacation) WorkYearStart() date.Date { return v.workYearStart }
+func (v *Vacation) WorkYearStart() date.Date { return v.workYearPeriod.start }
+func (v *Vacation) WorkYearEnd() date.Date   { return v.workYearPeriod.end }
 
-func (v *Vacation) TransferredFrom() VacationID { return v.transferredFrom }
+type ReconstructVacationParams struct {
+	ID              VacationID
+	UserID          user.UserID
+	Status          VacationStatus
+	Kind            Kind
+	VacationPeriod  Period
+	WorkYearPeriod  Period
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
 
-func ReconstructVacation(p VacationParams) *Vacation {
+func ReconstructVacation(p ReconstructVacationParams) *Vacation {
 	return &Vacation{
 		id:              p.ID,
-		status:          p.VacationStatus,
-		kind:            p.Kind,
 		userID:          p.UserID,
-		startDate:       p.StartDate,
-		endDate:         p.EndDate,
-		workYearStart:   p.WorkYearStart,
-		transferredFrom: p.TransferredFrom,
+		status:          p.Status,
+		kind:            p.Kind,
+		vacationPeriod:  p.VacationPeriod,
+		workYearPeriod:  p.WorkYearPeriod,
 		createdAt:       p.CreatedAt,
 		updatedAt:       p.UpdatedAt,
 	}

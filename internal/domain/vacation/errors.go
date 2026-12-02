@@ -40,5 +40,21 @@ var (
 	// ErrWorkYearsInvalid — сохранённые рабочие годы не согласуются с датой приёма.
 	ErrWorkYearsInvalid = errors.New("сохранённые рабочие годы некорректны")
 
+	ErrEmptyDate = errors.New("start and end dates cannot be zero")
+	ErrInvalidPeriod = errors.New("start date cannot be after end date")
+
+
+	ErrNegativeBalance     = errors.New("balance days cannot be negative")
+	ErrInsufficientBalance = errors.New("insufficient vacation balance")
+	ErrInvalidVacationKind = errors.New("invalid vacation kind")
+	ErrInvalidDaysCount    = errors.New("days count must be positive")
+
+	ErrEmptyVacationID     = errors.New("vacation id cannot be empty")
+	ErrEmptyUserID         = errors.New("user id cannot be empty")
+	ErrEmptyVacationPeriod = errors.New("vacation period cannot be zero")
+	ErrEmptyWorkYearPeriod = errors.New("work year period cannot be zero")
+
+	ErrInvalidTransferID = errors.New("invalid transferred vacation id")
+
 	ErrForbidden = errors.New("действие запрещено")
 )

@@ -647,21 +647,6 @@ tbody tr[data-href]:hover {
 .status-dot--CANCELLED { background: #ef4444; }
 .status-dot--TRANSFERRED { background: #6366f1; }
 
-/* ===== Перенос отпуска ===== */
-.row-transferred td { color: #9ca3af; }
-.row-transferred td:nth-child(2),
-.row-transferred td:nth-child(3) { text-decoration: line-through; }
-.transfer-info { font-size: 13px; max-width: 280px; }
-.transfer-current { max-width: 480px; margin-bottom: 16px; }
-.transfer-form textarea {
-    width: 100%;
-    padding: 12px 16px;
-    border: 2px solid #e0e0e0;
-    border-radius: 10px;
-    font: inherit;
-}
-#confirm-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
 /* ===== Уведомления (ui.js) ===== */
 .toast-region {
     position: fixed;
@@ -754,131 +739,37 @@ textarea:focus-visible,
     .calendar { grid-template-columns: 1fr; }
     .schedule-actions { flex-wrap: wrap; }
 }
-/* ===== Таблица баланса отпусков (Excel-style) ===== */
-.vacation-balance-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-family: Arial, sans-serif;
-  font-size: 14px;
-  border: 2px solid #999;
-  background: #fff;
+
+td.editable {
+    cursor: pointer;
+    transition: background-color 0.15s;
+}
+td.editable:hover {
+    background-color: #f4f6f8;
+}
+/* Подсветка ячеек, которые изменили, но еще не сохранили */
+td.editable.is-modified {
+    background-color: #fff8db;
+    font-weight: 600;
 }
 
-.vacation-balance-table th,
-.vacation-balance-table td {
-  border: 1px solid #999;
-  padding: 6px 8px;
-  text-align: center;
-  vertical-align: middle;
-  background: #fff;
-  color: #000;
-}
-
-/* Заголовки с градиентом */
-.balance-header-top th {
-  background: linear-gradient(180deg, #4a90d9 0%, #357abd 100%);
-  color: #fff;
-  font-weight: 600;
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-.balance-header-bot th {
-  background: #e8f0fe;
-  color: #555;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-/* Диапазон рабочего года — фиксированная колонка слева */
-.balance-range {
-  background: #f5f5f5;
-  font-weight: 600;
-  text-align: center;
-  min-width: 120px;
-  position: sticky;
-  left: 0;
-  z-index: 1;
-}
-
-.year-main-row .balance-range {
-  background: #e8f0fe;
-}
-
-/* Клетки баланса */
-.balance-cell {
-  min-width: 100px;
-  font-size: 13px;
-}
-
-/* Основные значения по видам отпуска */
-.bal-total {
-  display: block;
-  font-weight: 600;
-  color: #1a1a2e;
-  margin-bottom: 2px;
-}
-
-.bal-blocked {
-  display: block;
-  color: #dc3545;
-  font-size: 12px;
-}
-
-.bal-reserved {
-  display: block;
-  color: #f59e0b;
-  font-size: 12px;
-}
-
-.bal-free {
-  display: block;
-  font-weight: 700;
-  color: #047857;
-  font-size: 14px;
-}
-
-/* Пустые ячейки (вид отпуска отсутствует в рабочем году) */
-.balance-cell--empty {
-  background: #fafafa;
-  min-width: 60px;
-}
-
-/* Детальная строка дополнительного вида */
-.year-detail-row {
-  background: #f9fafb;
-}
-
-.year-detail-row .balance-kind-label {
-  font-weight: 500;
-  color: #555;
-  font-size: 12px;
-  text-align: left;
-}
-
-/* Подсветка свободных дней при наведении */
-.vacation-balance-table tr:hover .bal-free {
-  color: #065f46;
-  text-shadow: 0 0 2px rgba(4, 120, 87, 0.3);
-}
-
-/* Адаптивность для мобильных */
-@media (max-width: 768px) {
-  .vacation-balance-table {
-    font-size: 12px;
-  }
-  
-  .vacation-balance-table th,
-  .vacation-balance-table td {
+.balance-input {
+    width: 70px;
     padding: 4px 6px;
-  }
-  
-  .balance-range {
-    min-width: 100px;
-  }
-  
-  .vacation-balance-table {
-    overflow-x: auto;
-    white-space: nowrap;
-  }
+    font-size: inherit;
+    font-family: inherit;
+    box-sizing: border-box;
+    text-align: left;
+}
+
+/* Убираем стрелки вверх/вниз в Chrome, Safari, Edge */
+.balance-input::-webkit-outer-spin-button,
+.balance-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* Убираем стрелки в Firefox */
+.balance-input {
+    -moz-appearance: textfield;
 }

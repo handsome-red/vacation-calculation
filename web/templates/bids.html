@@ -1,0 +1,103 @@
+{{define "title"}}Заявки{{end}}
+
+{{define "content"}}
+<div class="user-page">
+    <section class="card card--profile">
+        <div class="card-header">
+            <h2>Заявки</h2>
+            <div>
+                <a class="btn" href="/vacations/api/v1/vacations/bids" id="refresh-bids-btn">Обновить</a>
+            </div>
+        </div>
+
+        <div id="bids-status" style="padding: 12px 0;">Загрузка...</div>
+
+        <table id="bids-table" style="display: none;">
+            <thead>
+                <tr>
+                    <th>Фамилия</th>
+                    <th>Имя</th>
+                    <th>Отчество</th>
+                    <th>Должность</th>
+                    <th>Начало отпуска</th>
+                    <th>Остаток дней</th>
+                    <th>Действия</th>
+                </tr>
+            </thead>
+            <tbody id="bids-tbody"></tbody>
+        </table>
+    </section>
+</div>
+
+<script>
+    let bidsLoaded = false;
+
+    async function loadBids() {
+        const statusEl = document.getElementById('bids-status');
+        const tableEl = document.getElementById('bids-table');
+        const tbodyEl = document.getElementById('bids-tbody');
+
+        statusEl.textContent = 'Загрузка...';
+        statusEl.style.color = '';
+
+        try {
+            const response = await fetch('/vacations/api/v1/vacations/bids', {
+                headers: {
+                    'Accept': 'application/json'
+                }
+            });
+
+            if (!response.ok) {
+                throw new Error(`Ошибка сервера: ${response.status}`);
+            }
+
+            const data = await response.json();
+            const bids = data.bids || data.Bids || [];
+
+            tbodyEl.innerHTML = '';
+
+            if (bids.length === 0) {
+                tableEl.style.display = 'none';
+                statusEl.textContent = 'Активных заявок нет.';
+            } else {
+                bids.forEach(bid => {
+                    const tr = document.createElement('tr');
+                    const fields = [
+                        bid.second_name ?? bid.SecondName ?? '',
+                        bid.first_name ?? bid.FirstName ?? '',
+                        bid.patronymic ?? bid.Patronymic ?? '',
+                        bid.position ?? bid.Position ?? '',
+                        bid.vacation_start ?? bid.VacationStart ?? '',
+                        bid.left ?? bid.Left ?? '',
+                        bid.actions ?? bid.Actions ?? ''
+                    ];
+
+                    fields.forEach(value => {
+                        const td = document.createElement('td');
+                        td.textContent = value;
+                        tr.appendChild(td);
+                    });
+
+                    tbodyEl.appendChild(tr);
+                });
+
+                statusEl.textContent = '';
+                tableEl.style.display = 'table';
+            }
+
+            bidsLoaded = true;
+        } catch (err) {
+            tableEl.style.display = 'none';
+            statusEl.textContent = `Не удалось загрузить заявки: ${err.message}`;
+            statusEl.style.color = 'red';
+        }
+    }
+
+    document.getElementById('refresh-bids-btn').addEventListener('click', function (e) {
+        e.preventDefault();
+        loadBids();
+    });
+
+    document.addEventListener('DOMContentLoaded', loadBids);
+</script>
+{{end}}
