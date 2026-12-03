@@ -91,6 +91,8 @@ type VacationRepository interface {
 	// Delete удаляет запись отпуска вместе с историей её переносов. Записи, созданные
 	// переносом этого отпуска, остаются и перестают на него ссылаться.
 	Delete(ctx context.Context, userID user.UserID, id vacation.VacationID) error
+
+	FindUpcomingBids(ctx context.Context, from, to date.Date) ([]*vacation.Vacation, error)
 }
 
 // ReminderRepository — журнал отправленных уведомлений о начале отпуска,

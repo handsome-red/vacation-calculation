@@ -2,17 +2,28 @@ package bids_page
 
 import (
 	"context"
+
+	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
 )
 
 type Handler struct {
-
+	userRepo ports.UserRepository
+	vacationRepo ports.VacationRepository
 }
 
-func NewHandler() *Handler {
-	return &Handler{}
+func NewHandler(
+	userRepo ports.UserRepository,
+	vacationRepo ports.VacationRepository,
+) *Handler {
+	return &Handler{
+		userRepo:     userRepo,
+		vacationRepo: vacationRepo,
+	}
 }
-// TODO
+
 func (h *Handler) Handle(ctx context.Context, q Query) (*Result, error) {
+	q.
+
 	return &Result{
 		Bids: []Bids{
 			{
