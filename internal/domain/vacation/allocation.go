@@ -42,7 +42,7 @@ func HolidaysRangeEnd(vacations []*Vacation, at date.Date) date.Date {
 	return end
 }
 
-// ChargeableDays — сколько дней периода [from, to] списывается из квоты отпуска.
+// ChargeableDays — сколько дней периода [from, to] списывается из квоты отпуска (праздничные дни исключаются).
 func ChargeableDays(from, to date.Date, h Holidays) int {
 	n := 0
 	for d := from; !d.After(to); d = d.AddDay() {

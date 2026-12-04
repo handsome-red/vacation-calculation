@@ -206,6 +206,8 @@ func WorkedMonths(from, now time.Time, excludedDays int) int {
 
 func seniorityForExperience(years int) int {
 	switch {
+	case years < 1:
+		return 0
 	case years < 5:
 		return 1
 	case years < 10:

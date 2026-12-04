@@ -46,13 +46,13 @@ type appData struct {
 }
 
 type userVacationsResponse struct {
-	CanManage bool                           `json:"can_manage"`
-	UserID    string                         `json:"user_id"`
-	Vacations []get_user_vacations.Vacations `json:"vacations"`
-	Hidden    int                            `json:"hidden"`
+	CanManage bool                            `json:"can_manage"`
+	UserID    string                          `json:"user_id"`
+	Vacations []get_user_vacations.Vacations  `json:"vacations"`
+	Hidden    int                             `json:"hidden"`
 	Opening   []get_user_vacations.OpeningRow `json:"opening"`
-	ShowAll   bool                           `json:"show_all"`
-	Statuses  []vacationStatusOption         `json:"statuses"`
+	ShowAll   bool                            `json:"show_all"`
+	Statuses  []vacationStatusOption          `json:"statuses"`
 }
 
 type vacationStatusOption struct {
@@ -61,7 +61,7 @@ type vacationStatusOption struct {
 }
 
 type VacationHandler struct {
-	bidsPageUseCase			*bids_page.Handler
+	bidsPageUseCase         *bids_page.Handler
 	createVacationUseCase   *create_vacations.Handler
 	approveVacationUseCase  *approve_vacation.Handler
 	changeStatusUseCase     *change_status.Handler
@@ -74,7 +74,7 @@ type VacationHandler struct {
 }
 
 func NewVacationHandler(
-	bidsPageUseCase			*bids_page.Handler,
+	bidsPageUseCase *bids_page.Handler,
 	createVacationUseCase *create_vacations.Handler,
 	approveVacationUseCase *approve_vacation.Handler,
 	changeStatusUseCase *change_status.Handler,
@@ -86,7 +86,7 @@ func NewVacationHandler(
 	logger ports.Logger,
 ) *VacationHandler {
 	return &VacationHandler{
-		bidsPageUseCase:		bidsPageUseCase,
+		bidsPageUseCase:         bidsPageUseCase,
 		createVacationUseCase:   createVacationUseCase,
 		approveVacationUseCase:  approveVacationUseCase,
 		changeStatusUseCase:     changeStatusUseCase,
@@ -419,8 +419,7 @@ func (h *VacationHandler) ApproveVacation(w http.ResponseWriter, r *http.Request
 	}
 
 	h.logger.Info(r.Context(), "vacation approved successfully")
-	redirectURL := "/api/v1/users/" + userID + "/vacations"
-	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *VacationHandler) ChangeVacationStatus(w http.ResponseWriter, r *http.Request) {
@@ -487,8 +486,28 @@ func (h *VacationHandler) DeleteVacation(w http.ResponseWriter, r *http.Request)
 	http.Redirect(w, r, "/vacations/api/v1/users/"+cmd.UserID+"/vacations", http.StatusSeeOther)
 }
 
+// func parseBidsQuery(r *http.Request) bids_page.Query {
+// 	now := time.Now()
+// 	nowStr := r.URL.Query().Get("now")
+// 	if nowStr == "" {
+// 		nowStr = now.Format("2006-01-02")
+// 	}
+
+// 	fromStr := r.URL.Query().Get("from")
+// 	if fromStr == "" {
+// 		fromStr = now.AddDate(0, 0, 28).Format("2006-01-02")
+// 	}
+
+// 	return bids_page.Query{
+// 		From: fromStr,
+// 		Now:  nowStr,
+// 	}
+// }
+
 func (h *VacationHandler) GetBids(w http.ResponseWriter, r *http.Request) {
-	result, err := h.bidsPageUseCase.Handle(r.Context(), bids_page.Query{})
+	result, err := h.bidsPageUseCase.Handle(r.Context(), bids_page.Query{
+		Now: r.URL.Query().Get("now"),
+	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -499,7 +518,9 @@ func (h *VacationHandler) GetBids(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *VacationHandler) GetBidsPage(w http.ResponseWriter, r *http.Request) {
-	data, err := h.bidsPageUseCase.Handle(r.Context(), bids_page.Query{})
+	data, err := h.bidsPageUseCase.Handle(r.Context(), bids_page.Query{
+		Now: r.URL.Query().Get("now"),
+	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

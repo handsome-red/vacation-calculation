@@ -12,18 +12,20 @@ import (
 )
 
 type Handler struct {
-	vacationRepo ports.VacationRepository
-	openingRepo  ports.OpeningUsageRepository
+	vacationRepo    ports.VacationRepository
+	openingRepo     ports.OpeningUsageRepository
+	calendarDayRepo ports.CalendarDayRepository
 }
 
 func NewHandler(
 	vacationRepo ports.VacationRepository,
 	openingRepo ports.OpeningUsageRepository,
+	calendarDayRepo ports.CalendarDayRepository,
 ) *Handler {
-
 	return &Handler{
-		vacationRepo: vacationRepo,
-		openingRepo:  openingRepo,
+		vacationRepo:    vacationRepo,
+		openingRepo:     openingRepo,
+		calendarDayRepo: calendarDayRepo,
 	}
 }
 
@@ -37,6 +39,27 @@ func (h *Handler) Handle(ctx context.Context, query Query) (*Result, error) {
 	vacations, err := h.vacationRepo.FindByUserID(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("find by userID: %w", err)
+	}
+
+	var holidays vacation.Holidays
+	if len(vacations) > 0 {
+		minDate := vacations[0].StartDate()
+		maxDate := vacations[0].EndDate()
+
+		for _, v := range vacations[1:] {
+			if v.StartDate().Before(minDate) {
+				minDate = v.StartDate()
+			}
+			if v.EndDate().After(maxDate) {
+				maxDate = v.EndDate()
+			}
+
+			exceptions, err := h.calendarDayRepo.ListInRange(ctx, minDate, maxDate)
+			if err != nil {
+				return nil, fmt.Errorf("list calendar days: %w", err)
+			}
+			holidays = vacation.HolidaysFrom(exceptions)
+		}
 	}
 
 	since := vacation.DateOf(time.Now().AddDate(-3, 0, 0))
@@ -54,7 +77,7 @@ func (h *Handler) Handle(ctx context.Context, query Query) (*Result, error) {
 			WorkYear:   v.WorkYearStart().Time().Format("02.01.2006"),
 			StartDate:  v.StartDate().Time().Format("02.01.2006"),
 			EndDate:    v.EndDate().Time().Format("02.01.2006"),
-			TotalDays:  vacation.DaysInclusive(v.StartDate().Time(), v.EndDate().Time()),
+			TotalDays:  vacation.ChargeableDays(v.StartDate(), v.EndDate(), holidays),
 			Status:     v.Status().String(),
 			StatusCode: v.Status().ISO(),
 			IsActive:   v.Status().IsActive(),
