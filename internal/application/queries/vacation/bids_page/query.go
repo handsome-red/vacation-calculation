@@ -1,11 +1,14 @@
 package bids_page
 
 type Query struct {
-	Now string
+	From string
+	Now  string
 }
 
-// TODO
 type Bids struct {
+	ID     string `json:"id"`
+	UserID string `json:"user_id"`
+
 	FirstName  string `json:"first_name"`
 	SecondName string `json:"second_name"`
 	Patronymic string `json:"patronymic"`
@@ -13,8 +16,9 @@ type Bids struct {
 	Position string `json:"position"`
 
 	VacationStart string `json:"vacation_start"`
-}
 
+	DaysLeft int `json:"left"`
+}
 
 type Result struct {
 	Bids []Bids `json:"bids"`

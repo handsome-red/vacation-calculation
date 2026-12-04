@@ -15,6 +15,8 @@ import (
 // recipientEmployee — ключ получателя «сотрудник» в журнале; отдел кадров — "hr:<адрес>".
 const recipientEmployee = "employee"
 
+var reminderThresholds = []int{16, 28}
+
 type Result struct {
 	Sent   int
 	Failed int
@@ -66,40 +68,50 @@ func (h *Handler) Handle(ctx context.Context, now time.Time) (*Result, error) {
 	}
 
 	result := &Result{}
-	for _, up := range vacation.UpcomingForReminder(vacations, today, vacation.ReminderDaysBefore) {
-		var u *user.User
+	handledInRun := make(map[string]struct{})
 
-		for _, l := range h.letters() {
-			sent, err := h.reminderRepo.WasSent(ctx, up.UserID, up.Start, l.recipient)
-			if err != nil {
-				return result, err
-			}
-			if sent {
+	for _, daysBefore := range reminderThresholds {
+		for _, up := range vacation.UpcomingForReminder(vacations, today, daysBefore) {
+			key := up.UserID.String() + ":" + up.Start.ISO()
+			if _, ok := handledInRun[key]; ok {
 				continue
 			}
 
-			if u == nil {
-				if u, err = h.userRepo.FindByID(ctx, up.UserID); err != nil {
-					h.logger.Error(ctx, "vacation reminder: load user", "user_id", up.UserID.String(), "error", err)
+			var u *user.User
+			for _, l := range h.letters(daysBefore) {
+				sent, err := h.reminderRepo.WasSent(ctx, up.UserID, up.Start, l.recipient)
+				if err != nil {
+					return result, err
+				}
+				if sent {
+					continue
+				}
+
+				if u == nil {
+					if u, err = h.userRepo.FindByID(ctx, up.UserID); err != nil {
+						h.logger.Error(ctx, "vacation reminder: load user", "user_id", up.UserID.String(), "error", err)
+						result.Failed++
+						break
+					}
+					if !u.Status().IsActive() {
+						break
+					}
+				}
+
+				l = h.fill(l, u, up, today)
+				if err := h.mailer.Send(ctx, l.email, l.subject, l.body); err != nil {
+					h.logger.Error(ctx, "vacation reminder: send", "user_id", up.UserID.String(), "email", l.email, "error", err)
 					result.Failed++
-					break
+					continue
 				}
-				if !u.Status().IsActive() {
-					break
+				if err := h.reminderRepo.MarkSent(ctx, up.UserID, up.Start, up.End, l.recipient, l.email, now); err != nil {
+					return result, err
 				}
+				h.logger.Info(ctx, "vacation reminder sent", "user_id", up.UserID.String(), "email", l.email, "start", up.Start.ISO(), "days_before", daysBefore)
+				result.Sent++
 			}
 
-			l = h.fill(l, u, up, today)
-			if err := h.mailer.Send(ctx, l.email, l.subject, l.body); err != nil {
-				h.logger.Error(ctx, "vacation reminder: send", "user_id", up.UserID.String(), "email", l.email, "error", err)
-				result.Failed++
-				continue
-			}
-			if err := h.reminderRepo.MarkSent(ctx, up.UserID, up.Start, up.End, l.recipient, l.email, now); err != nil {
-				return result, err
-			}
-			h.logger.Info(ctx, "vacation reminder sent", "user_id", up.UserID.String(), "email", l.email, "start", up.Start.ISO())
-			result.Sent++
+			handledInRun[key] = struct{}{}
 		}
 	}
 
@@ -107,17 +119,18 @@ func (h *Handler) Handle(ctx context.Context, now time.Time) (*Result, error) {
 }
 
 // letters — получатели уведомления об отпуске (адрес сотрудника и текст заполняются в fill).
-func (h *Handler) letters() []letter {
+func (h *Handler) letters(daysBefore int) []letter {
+	suffix := fmt.Sprintf(":%d", daysBefore)
 	out := make([]letter, 0, 1+len(h.hrEmails))
-	out = append(out, letter{recipient: recipientEmployee})
+	out = append(out, letter{recipient: recipientEmployee + suffix})
 	for _, e := range h.hrEmails {
-		out = append(out, letter{recipient: "hr:" + strings.ToLower(e), email: e})
+		out = append(out, letter{recipient: "hr:" + strings.ToLower(e) + suffix, email: e})
 	}
 	return out
 }
 
 func (h *Handler) fill(l letter, u *user.User, up vacation.UpcomingVacation, today date.Date) letter {
-	if l.recipient == recipientEmployee {
+	if strings.HasPrefix(l.recipient, recipientEmployee) {
 		l.email = u.Email().Value()
 		l.subject, l.body = Message(u.FirstName(), u.MiddleName(), up.Start, up.End, today)
 		return l
@@ -196,12 +209,12 @@ func daysLeft(start, today date.Date) int {
 }
 
 func leftText(n int) string {
-	return fmt.Sprintf("%s %d %s", plural(n, "остался", "осталось", "осталось"), n,
-		plural(n, "календарный день", "календарных дня", "календарных дней"))
+	return fmt.Sprintf("%s %d %s", Plural(n, "остался", "осталось", "осталось"), n,
+		Plural(n, "календарный день", "календарных дня", "календарных дней"))
 }
 
-// plural выбирает форму слова для числа n: 1 день, 2 дня, 5 дней.
-func plural(n int, one, few, many string) string {
+// Plural выбирает форму слова для числа n: 1 день, 2 дня, 5 дней.
+func Plural(n int, one, few, many string) string {
 	n %= 100
 	if n >= 11 && n <= 14 {
 		return many

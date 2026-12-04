@@ -113,3 +113,12 @@ func (r *workYearRepository) DeleteByUser(ctx context.Context, userID user.UserI
 	}
 	return nil
 }
+
+// В sqlite/work_year_repository.go:
+func (r *workYearRepository) DeleteUnmanualFrom(ctx context.Context, userID user.UserID, from date.Date) error {
+	const q = `DELETE FROM work_years WHERE user_id = ? AND end_date >= ? AND manual = 0`
+	if _, err := r.db.ExecContext(ctx, q, userID.String(), from.ISO()); err != nil {
+		return fmt.Errorf("delete unmanual work years: %w", err)
+	}
+	return nil
+}

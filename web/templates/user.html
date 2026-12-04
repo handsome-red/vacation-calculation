@@ -3,7 +3,7 @@
 {{define "title"}}Карточка пользователя{{end}}
 
 {{define "content"}}
-    <div class="container">
+<div class="container">
 
     <h1 style="margin: 0 0 16px 0;">
         {{.LastName}} {{.FirstName}}{{if .MiddleName}} {{.MiddleName}}{{end}}
@@ -16,17 +16,18 @@
         <button type="button" class="tab-btn" data-target="tab-balance">Баланс</button>
         <button type="button" class="tab-btn" data-target="tab-schedule">График отпусков</button>
     </div>
-    
+
     <div id="tab-stats" class="tab-panel">
         <div class="user-page">
             <section class="card card--profile">
                 <div class="card-header">
                     <h2>Общая статистика</h2>
                     <div>
-                        {{if .CanManage}}<a class="btn" href="/vacations/users/{{.UserID}}/edit">Изменить данные</a>{{end}}
+                        {{if .CanManage}}<a class="btn" href="/vacations/users/{{.UserID}}/edit">Изменить
+                            данные</a>{{end}}
                         <a class="btn" href="/vacations/api/v1/users/{{.UserID}}/vacations/new">Оформить отпуск</a>
                     </div>
-                </div>  
+                </div>
                 <table>
                     <tbody>
                         <tr>
@@ -94,7 +95,7 @@
                     {{if .CanManage}}
                     <a class="btn" href="/vacations/api/v1/users/{{.UserID}}/shift/new">Добавить сдвиг</a>
                     <a class="btn" href="/vacations/users/{{.UserID}}/work-years">Границы рабочих лет</a>
-                <a class="btn" href="/vacations/users/{{.UserID}}/history">Журнал изменений</a>
+                    <a class="btn" href="/vacations/users/{{.UserID}}/history">Журнал изменений</a>
                     {{end}}
                 </div>
                 <table>
@@ -113,7 +114,7 @@
                         <tr class="row" data-toggle>
                             <td class="col-toggle">
                                 <button type="button" class="chevron" aria-expanded="false"
-                                aria-controls="details-{{$i}}">▸</button>
+                                    aria-controls="details-{{$i}}">▸</button>
                             </td>
                             <td>{{$y.From}}</td>
                             <td>{{$y.To}}</td>
@@ -138,7 +139,9 @@
                             </td>
                         </tr>
                         {{else}}
-                        <tr><td colspan="6">Рабочих лет пока нет</td></tr>
+                        <tr>
+                            <td colspan="6">Рабочих лет пока нет</td>
+                        </tr>
                         {{end}}
                     </tbody>
                 </table>
@@ -201,79 +204,79 @@
                 </table>
             </section>
         </div>
+    </div>
+
+    <section id="tab-vacations" class="card tab-panel" hidden data-user-id="{{.UserID}}">
+        <div class="card-header">
+            <h2>Отпуска сотрудника</h2>
+            <a class="btn" href="/vacations/api/v1/users/{{.UserID}}/vacations/new">Оформить отпуск</a>
         </div>
+        <div id="vacations-container"></div>
+    </section>
 
-        <section id="tab-vacations" class="card tab-panel" hidden data-user-id="{{.UserID}}">
-            <div class="card-header">
-                <h2>Отпуска сотрудника</h2>
-                <a class="btn" href="/vacations/api/v1/users/{{.UserID}}/vacations/new">Оформить отпуск</a>
-            </div>
-            <div id="vacations-container"></div>
-        </section>
+    <section id="tab-balance" class="card tab-panel" hidden data-user-id="{{.UserID}}">
+        <div class="card-header">
+            <h2>Баланс отпусков</h2>
+        </div>
+        <div id="balance-container"></div>
+    </section>
 
-        <section id="tab-balance" class="card tab-panel" hidden data-user-id="{{.UserID}}">
-            <div class="card-header">
-                <h2>Баланс отпусков</h2>
-            </div>
-            <div id="balance-container"></div>
-        </section>
+    <section id="tab-schedule" class="card tab-panel" hidden data-user-id="{{.UserID}}">
+        <div class="card-header">
+            <h2>График отпусков</h2>
+        </div>
+        <div id="schedule-container"></div>
+    </section>
 
-        <section id="tab-schedule" class="card tab-panel" hidden data-user-id="{{.UserID}}">
-            <div class="card-header">
-                <h2>График отпусков</h2>
-            </div>
-            <div id="schedule-container"></div>
-        </section>
+</div>
 
-    </div>
-
-    <div class="container">
-        <a class="btn" href="/vacations/api/v1/users/{{.UserID}}/vacations">Посмотреть отпуска</a>
-    </div>
-    <p><a href="/vacations/users">← К списку</a></p>
+<div class="container">
+    <a class="btn" href="/vacations/api/v1/users/{{.UserID}}/vacations">Посмотреть отпуска</a>
+</div>
+<p><a href="/vacations/users">← К списку</a></p>
 </div>
 
 <script>
-let vacationsLoaded = false;
-let balanceLoaded  = false;
-let scheduleLoaded = false;
+    let vacationsLoaded = false;
+    let balanceLoaded = false;
+    let scheduleLoaded = false;
 
-async function loadSchedule() {
-    const tab = document.getElementById('tab-schedule');
-    const container = document.getElementById('schedule-container');
-    const userId = tab.dataset.userId;
+    async function loadSchedule() {
+        const tab = document.getElementById('tab-schedule');
+        const container = document.getElementById('schedule-container');
+        const userId = tab.dataset.userId;
 
-    container.innerHTML = '<p class="muted">Загрузка графика...</p>';
+        container.innerHTML = '<p class="muted">Загрузка графика...</p>';
 
-    try {
-        const response = await fetch(`/vacations/api/v1/users/${userId}/schedule`, {
-            headers: { 'Accept': 'application/json' }
-        });
+        try {
+            const response = await fetch(`/vacations/api/v1/users/${userId}/schedule`, {
+                headers: { 'Accept': 'application/json' }
+            });
 
-        const data = await response.json();
+            const data = await response.json();
 
-        if (!response.ok) {
-            throw new Error(data.error || `Ошибка сервера: ${response.status}`);
-        }
+            if (!response.ok) {
+                throw new Error(data.error || `Ошибка сервера: ${response.status}`);
+            }
 
-        const schedule = data.schedule || {};
-        const list = schedule.vacations || [];
+            const schedule = data.schedule || {};
+            const list = schedule.vacations || [];
 
-        // Перевод статуса графика на русский
-        const statusLabels = {
-            waiting: 'Ожидает утверждения',
-            approved: 'Утверждён',
-            draft: 'Черновик'
-        };
-        const statusText = statusLabels[schedule.status] || schedule.status || '—';
+            // Перевод статуса графика на русский
+            const statusLabels = {
+                waiting: 'Ожидает утверждения',
+                approved: 'Утверждён',
+                draft: 'Черновик'
+            };
+            const statusText = statusLabels[schedule.status] || schedule.status || '—';
 
-        if (list.length === 0) {
-            container.innerHTML = `<p class="muted">График на ${data.year || ''} год пока не сформирован</p>`;
-            scheduleLoaded = true;
-            return;
-        }
+            if (list.length === 0) {
+                container.innerHTML = `<p class="muted">График на ${data.year || ''} год пока не сформирован</p>`;
+                scheduleLoaded = true;
+                return;
+            }
 
-        const rowsHtml = list.map(v => `
+            const rowsHtml = list.map(v => `
             <tr>
                 <td style="text-align: center;">${v.base > 0 ? `${v.base} дн.` : '—'}</td>
                 <td style="white-space: nowrap;">${v.base_date || '—'}</td>
@@ -285,7 +288,7 @@ async function loadSchedule() {
             </tr>
         `).join('');
 
-        container.innerHTML = `
+            container.innerHTML = `
             <p class="muted" style="margin-bottom: 12px;">
                 Год графика: <strong>${data.year}</strong> · Статус: <strong>${statusText}</strong>
             </p>
@@ -322,38 +325,38 @@ async function loadSchedule() {
         `;
 
 
-        scheduleLoaded = true;
-    } catch (err) {
-        container.innerHTML = `<p class="error">Не удалось загрузить график: ${err.message}</p>`;
+            scheduleLoaded = true;
+        } catch (err) {
+            container.innerHTML = `<p class="error">Не удалось загрузить график: ${err.message}</p>`;
+        }
     }
-}
 
 
-async function loadBalance() {
-    const tab = document.getElementById('tab-balance');
-    const container = document.getElementById('balance-container');
-    const userId = tab.dataset.userId;
+    async function loadBalance() {
+        const tab = document.getElementById('tab-balance');
+        const container = document.getElementById('balance-container');
+        const userId = tab.dataset.userId;
 
-    container.innerHTML = '<p class="muted">Загрузка баланса...</p>';
+        container.innerHTML = '<p class="muted">Загрузка баланса...</p>';
 
-    try {
-        const response = await fetch(`/vacations/api/v1/users/${encodeURIComponent(userId)}/balance`, {
-            headers: { 'Accept': 'application/json' }
-        });
+        try {
+            const response = await fetch(`/vacations/api/v1/users/${encodeURIComponent(userId)}/balance`, {
+                headers: { 'Accept': 'application/json' }
+            });
 
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.error || `Ошибка сервера: ${response.status}`);
-        }
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.error || `Ошибка сервера: ${response.status}`);
+            }
 
-        const list = data.balances || [];
-        if (list.length === 0) {
-            container.innerHTML = '<p>Нет данных о балансе</p>';
-            balanceLoaded = true;
-            return;
-        }
+            const list = data.balances || [];
+            if (list.length === 0) {
+                container.innerHTML = '<p>Нет данных о балансе</p>';
+                balanceLoaded = true;
+                return;
+            }
 
-        const rowsHtml = list.map(b => `
+            const rowsHtml = list.map(b => `
             <tr data-year-start="${b.year_start}" data-year-end="${b.year_end}">
                 <td>${b.year_start} — ${b.year_end}</td>
                 <td class="editable" data-field="base" data-original="${b.base}" title="Нажмите, чтобы изменить">${b.base}</td>
@@ -362,7 +365,7 @@ async function loadBalance() {
             </tr>
         `).join('');
 
-        container.innerHTML = `
+            container.innerHTML = `
             <table>
                 <thead>
                     <tr>
@@ -380,162 +383,164 @@ async function loadBalance() {
             </div>
         `;
 
-        setupBalanceEditing(container, userId);
-        balanceLoaded = true;
-    } catch (err) {
-        container.innerHTML = `<p class="error">Не удалось загрузить баланс: ${err.message}</p>`;
+            setupBalanceEditing(container, userId);
+            balanceLoaded = true;
+        } catch (err) {
+            container.innerHTML = `<p class="error">Не удалось загрузить баланс: ${err.message}</p>`;
+        }
     }
-}
 
-function setupBalanceEditing(container, userId) {
-    const tbody = container.querySelector('tbody');
-    const actionsBar = container.querySelector('#balance-actions');
-    const saveBtn = container.querySelector('#save-balance-btn');
-    const cancelBtn = container.querySelector('#cancel-balance-btn');
+    function setupBalanceEditing(container, userId) {
+        const tbody = container.querySelector('tbody');
+        const actionsBar = container.querySelector('#balance-actions');
+        const saveBtn = container.querySelector('#save-balance-btn');
+        const cancelBtn = container.querySelector('#cancel-balance-btn');
 
-    const checkChanges = () => {
-        const hasChanges = Array.from(tbody.querySelectorAll('td.editable')).some(td => {
-            const input = td.querySelector('input');
-            const currentVal = input ? input.value.trim() : td.textContent.trim();
-            return currentVal !== td.dataset.original;
-        });
-        actionsBar.style.display = hasChanges ? 'flex' : 'none';
-    };
+        const checkChanges = () => {
+            const hasChanges = Array.from(tbody.querySelectorAll('td.editable')).some(td => {
+                const input = td.querySelector('input');
+                const currentVal = input ? input.value.trim() : td.textContent.trim();
+                return currentVal !== td.dataset.original;
+            });
+            actionsBar.style.display = hasChanges ? 'flex' : 'none';
+        };
 
-    tbody.addEventListener('click', (e) => {
-        const cell = e.target.closest('td.editable');
-        if (!cell || cell.querySelector('input')) return;
+        tbody.addEventListener('click', (e) => {
+            const cell = e.target.closest('td.editable');
+            if (!cell || cell.querySelector('input')) return;
 
-        const currentValue = cell.textContent.trim();
-        const input = document.createElement('input');
-        input.type = 'number';
-        input.min = '0';
-        input.step = '1';
-        input.value = currentValue;
-        input.className = 'balance-input';
+            const currentValue = cell.textContent.trim();
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.min = '0';
+            input.step = '1';
+            input.value = currentValue;
+            input.className = 'balance-input';
 
-        cell.textContent = '';
-        cell.appendChild(input);
-        input.focus();
-        input.select();
+            cell.textContent = '';
+            cell.appendChild(input);
+            input.focus();
+            input.select();
 
-        input.addEventListener('input', () => {
-            const isChanged = input.value.trim() !== cell.dataset.original;
-            cell.classList.toggle('is-modified', isChanged);
-            checkChanges();
-        });
-
-        input.addEventListener('blur', () => {
-            const newVal = input.value.trim() === '' ? cell.dataset.original : input.value.trim();
-            cell.textContent = newVal;
-            cell.classList.toggle('is-modified', newVal !== cell.dataset.original);
-            checkChanges();
-        });
-
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                input.blur();
-            } else if (e.key === 'Escape') {
-                input.value = cell.dataset.original;
-                input.blur();
-            }
-        });
-    });
-
-    cancelBtn.addEventListener('click', () => {
-        tbody.querySelectorAll('td.editable').forEach(td => {
-            td.textContent = td.dataset.original;
-            td.classList.remove('is-modified');
-        });
-        actionsBar.style.display = 'none';
-    });
-
-    saveBtn.addEventListener('click', async () => {
-        const updatedRows = [];
-
-        tbody.querySelectorAll('tr').forEach(row => {
-            const cells = row.querySelectorAll('td.editable');
-            const isRowModified = Array.from(cells).some(td => td.textContent.trim() !== td.dataset.original);
-
-            if (isRowModified) {
-                const rowData = { year_start: row.dataset.yearStart };
-                cells.forEach(td => {
-                    rowData[td.dataset.field] = Number(td.textContent.trim());
-                });
-                updatedRows.push(rowData);
-            }
-        });
-
-        if (updatedRows.length === 0) return;
-
-        saveBtn.disabled = true;
-        saveBtn.textContent = 'Сохранение...';
-
-        try {
-            const response = await fetch(`/vacations/api/v1/users/${encodeURIComponent(userId)}/balance`, {
-                method: 'PATCH',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json'
-                },
-                body: JSON.stringify({ balances: updatedRows })
+            input.addEventListener('input', () => {
+                const isChanged = input.value.trim() !== cell.dataset.original;
+                cell.classList.toggle('is-modified', isChanged);
+                checkChanges();
             });
 
-            if (!response.ok) {
-                const errData = await response.json().catch(() => ({}));
-                throw new Error(errData.error || `Ошибка сервера: ${response.status}`);
-            }
+            input.addEventListener('blur', () => {
+                const newVal = input.value.trim() === '' ? cell.dataset.original : input.value.trim();
+                cell.textContent = newVal;
+                cell.classList.toggle('is-modified', newVal !== cell.dataset.original);
+                checkChanges();
+            });
 
-            // Перезагружаем таблицу с сервера, чтобы отобразить актуальное состояние
-            await loadBalance();
-        } catch (err) {
-            alert(`Не удалось сохранить баланс: ${err.message}`);
-            saveBtn.disabled = false;
-            saveBtn.textContent = 'Сохранить';
-        }
-    });
-}
-
-async function renderVacationsStub(showAll = false) {
-    const tab = document.getElementById('tab-vacations');
-    const container = document.getElementById('vacations-container');
-    const userId = tab.dataset.userId;
-
-    container.innerHTML = '<p class="muted">Загрузка отпусков...</p>';
-
-    try {
-        const url = `/vacations/api/v1/users/${userId}/vacations${showAll ? '?all=1' : ''}`;
-        const response = await fetch(url, {
-            headers: { 'Accept': 'application/json' }
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    input.blur();
+                } else if (e.key === 'Escape') {
+                    input.value = cell.dataset.original;
+                    input.blur();
+                }
+            });
         });
 
-        const data = await response.json();
+        cancelBtn.addEventListener('click', () => {
+            tbody.querySelectorAll('td.editable').forEach(td => {
+                td.textContent = td.dataset.original;
+                td.classList.remove('is-modified');
+            });
+            actionsBar.style.display = 'none';
+        });
 
-        if (!response.ok) {
-            throw new Error(data.error || `Ошибка сервера: ${response.status}`);
-        }
+        saveBtn.addEventListener('click', async () => {
+            const updatedRows = [];
 
-        const list = data.vacations || [];
-        const canManage = Boolean(data.can_manage);
-        const statuses = data.statuses || [];
+            tbody.querySelectorAll('tr').forEach(row => {
+                const cells = row.querySelectorAll('td.editable');
+                const isRowModified = Array.from(cells).some(td => td.textContent.trim() !== td.dataset.original);
 
-        if (list.length === 0) {
-            container.innerHTML = '<p>Нет отпусков</p>';
-            vacationsLoaded = true;
-            return;
-        }
+                if (isRowModified) {
+                    const rowData = { year_start: row.dataset.yearStart };
+                    cells.forEach(td => {
+                        rowData[td.dataset.field] = Number(td.textContent.trim());
+                    });
+                    updatedRows.push(rowData);
+                }
+            });
 
-        const rowsHtml = list.map(v => {
-            // Собираем выпадающий список статусов для администратора
-            const statusOptions = statuses
-                .filter(s => (s.Code || s.code) !== v.StatusCode)
-                .map(s => `<option value="${s.Code || s.code}">${s.Label || s.label}</option>`)
-                .join('');
+            if (updatedRows.length === 0) return;
 
-            return `
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Сохранение...';
+
+            try {
+                const response = await fetch(`/vacations/api/v1/users/${encodeURIComponent(userId)}/balance`, {
+                    method: 'PATCH',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({ balances: updatedRows })
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json().catch(() => ({}));
+                    throw new Error(errData.error || `Ошибка сервера: ${response.status}`);
+                }
+
+                // Перезагружаем таблицу с сервера, чтобы отобразить актуальное состояние
+                await loadBalance();
+            } catch (err) {
+                alert(`Не удалось сохранить баланс: ${err.message}`);
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Сохранить';
+            }
+        });
+    }
+
+    async function renderVacationsStub(showAll = false) {
+        const tab = document.getElementById('tab-vacations');
+        const container = document.getElementById('vacations-container');
+        const userId = tab.dataset.userId;
+
+        container.innerHTML = '<p class="muted">Загрузка отпусков...</p>';
+
+        try {
+            const url = `/vacations/api/v1/users/${userId}/vacations${showAll ? '?all=1' : ''}`;
+            const response = await fetch(url, {
+                headers: { 'Accept': 'application/json' }
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || `Ошибка сервера: ${response.status}`);
+            }
+
+            const list = data.vacations || [];
+            const canManage = Boolean(data.can_manage);
+            const statuses = data.statuses || [];
+
+            if (list.length === 0) {
+                container.innerHTML = '<p>Нет отпусков</p>';
+                vacationsLoaded = true;
+                return;
+            }
+
+            const rowsHtml = list.map(v => {
+                // Собираем выпадающий список статусов для администратора
+                const statusOptions = statuses
+                    .filter(s => (s.Code || s.code) !== v.StatusCode)
+                    .map(s => `<option value="${s.Code || s.code}">${s.Label || s.label}</option>`)
+                    .join('');
+
+                return `
                 <tr>
-                    <td><span class="status-dot status-dot--${v.StatusCode}" title="${v.Status}"></span></td>
+                        <td style="width: 32px; text-align: center;">
+                        <span class="status-dot status-dot--${v.StatusCode}" title="${v.Status}"></span>
+                    </td>
                     <td>${v.StartDate}</td>
                     <td>${v.EndDate}</td>
                     <td>${v.TotalDays}</td>
@@ -544,46 +549,41 @@ async function renderVacationsStub(showAll = false) {
                     <td>${v.Status}</td>
                     ${canManage ? `
                         <td>
-                            <form id="status-form-${v.ID}" method="POST" action="/vacations/api/v1/users/${userId}/vacations/${v.ID}/status">
-                                <select name="status" aria-label="Новый статус отпуска" required style="min-width: 140px;">
-                                    <option value="" selected disabled>Выберите статус</option>
-                                    ${statusOptions}
-                                </select>
-                            </form>
+                            <select id="status-select-${v.ID}" name="status" aria-label="Новый статус отпуска" style="min-width: 165px;">
+                                <option value="" selected disabled>Выберите статус</option>
+                                ${statusOptions}
+                            </select>
                         </td>
                         <td style="white-space: nowrap;">
-                            <button type="submit" form="status-form-${v.ID}" class="btn btn-sm">Сохранить</button>
-                            ${v.StatusCode === 'DRAFT' ? `
-                                <form method="POST" action="/vacations/api/v1/users/${userId}/vacations/${v.ID}/approve" style="display:inline;">
-                                    <button type="submit" class="btn btn-sm">Утвердить</button>
-                                </form>
-                            ` : ''}
+                            <button type="button" class="btn btn-sm js-save-status" data-user-id="${userId}" data-vacation-id="${v.ID}">
+                                Сохранить
+                            </button>
                         </td>
                     ` : ''}
                 </tr>
             `;
-        }).join('');
+            }).join('');
 
-        // Ссылка «Показать все» / «Только последние 3 года»
-        let footerHtml = '';
-        if (data.hidden > 0) {
-            footerHtml = `<p class="muted">Скрыто более ранних отпусков: ${data.hidden}. <a href="#" id="toggle-all-vacations">Показать все</a></p>`;
-        } else if (data.show_all) {
-            footerHtml = `<p class="muted"><a href="#" id="toggle-recent-vacations">Только последние 3 года</a></p>`;
-        }
+            // Ссылка «Показать все» / «Только последние 3 года»
+            let footerHtml = '';
+            if (data.hidden > 0) {
+                footerHtml = `<p class="muted">Скрыто более ранних отпусков: ${data.hidden}. <a href="#" id="toggle-all-vacations">Показать все</a></p>`;
+            } else if (data.show_all) {
+                footerHtml = `<p class="muted"><a href="#" id="toggle-recent-vacations">Только последние 3 года</a></p>`;
+            }
 
-        container.innerHTML = `
-            <table>
+            container.innerHTML = `
+            <table style="width: 100%;">
                 <thead>
                     <tr>
-                        <th></th>
-                        <th>Дата начала</th>
-                        <th>Дата конца</th>
-                        <th>Всего дней</th>
+                        <th style="width: 32px; padding: 8px 4px;"></th>
+                        <th style="width: 110px;">Дата начала</th>
+                        <th style="width: 110px;">Дата конца</th>
+                        <th style="width: 95px;">Всего дней</th>
                         <th>Вид отпуска</th>
-                        <th>Рабочий год (с)</th>
-                        <th>Статус</th>
-                        ${canManage ? '<th>Изменить статус</th><th>Действия</th>' : ''}
+                        <th style="width: 130px;">Рабочий год (с)</th>
+                        <th style="width: 110px;">Статус</th>
+                        ${canManage ? '<th style="width: 185px;">Изменить статус</th><th style="width: 105px;">Действия</th>' : ''}
                     </tr>
                 </thead>
                 <tbody>${rowsHtml}</tbody>
@@ -591,83 +591,129 @@ async function renderVacationsStub(showAll = false) {
             ${footerHtml}
         `;
 
-        // Вешаем обработчики на переключатель «Показать все / последние 3 года»
-        const showAllLink = document.getElementById('toggle-all-vacations');
-        if (showAllLink) {
-            showAllLink.addEventListener('click', (e) => {
-                e.preventDefault();
-                loadVacations(true);
+            // Вешаем обработчики на переключатель «Показать все / последние 3 года»
+            const showAllLink = document.getElementById('toggle-all-vacations');
+            if (showAllLink) {
+                showAllLink.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    renderVacationsStub(true);
+                });
+            }
+            const showRecentLink = document.getElementById('toggle-recent-vacations');
+            if (showRecentLink) {
+                showRecentLink.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    renderVacationsStub(false);
+                });
+            }
+
+            vacationsLoaded = true;
+        } catch (err) {
+            container.innerHTML = `<p class="error">Не удалось загрузить отпуска: ${err.message}</p>`;
+        }
+    }
+
+    document.getElementById('vacations-container').addEventListener('submit', async (e) => {
+        const form = e.target;
+        if (form.tagName !== 'FORM') return;
+
+        e.preventDefault();
+
+        if (form.action.endsWith('/delete') && !confirm('Удалить эту запись об отпуске?')) {
+            return;
+        }
+
+        const submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
+
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                },
+                body: new URLSearchParams(new FormData(form)),
             });
-        }
-        const showRecentLink = document.getElementById('toggle-recent-vacations');
-        if (showRecentLink) {
-            showRecentLink.addEventListener('click', (e) => {
-                e.preventDefault();
-                loadVacations(false);
-            });
-        }
 
-        vacationsLoaded = true;
-    } catch (err) {
-        container.innerHTML = `<p class="error">Не удалось загрузить отпуска: ${err.message}</p>`;
-    }
-}
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.error || `Ошибка сервера: ${response.status}`);
+            }
 
-document.getElementById('vacations-container').addEventListener('submit', async (e) => {
-    const form = e.target;
-    if (form.tagName !== 'FORM') return;
-
-    e.preventDefault();
-
-    if (form.action.endsWith('/delete') && !confirm('Удалить эту запись об отпуске?')) {
-        return;
-    }
-
-    const submitBtn = form.querySelector('button[type="submit"]');
-    if (submitBtn) submitBtn.disabled = true;
-
-    try {
-        const response = await fetch(form.action, {
-            method: 'POST',
-            headers: {
-                'Accept': 'application/json',
-                'Content-Type': 'application/x-www-form-urlencoded',
-            },
-            body: new URLSearchParams(new FormData(form)),
-        });
-
-        if (!response.ok) {
-            const errData = await response.json().catch(() => ({}));
-            throw new Error(errData.error || `Ошибка сервера: ${response.status}`);
-        }
-
-        // Вызываем вашу функцию загрузки (убедитесь, что имя совпадает: renderVacationsStub)
-        await renderVacationsStub();
-    } catch (err) {
-        alert(err.message);
-        if (submitBtn) submitBtn.disabled = false;
-    }
-});
-
-document.querySelectorAll('.tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-        const target = btn.dataset.target;
-
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
-        document.querySelectorAll('.tab-panel').forEach(panel => {
-            panel.hidden = (panel.id !== target);
-        });
-
-        if (target === 'tab-vacations' && !vacationsLoaded) {
-            renderVacationsStub();
-        }
-        if (target === 'tab-balance' && !balanceLoaded) {
-            loadBalance();
-        }
-        if (target === 'tab-schedule' && !scheduleLoaded) {
-            loadSchedule();
+            // Вызываем вашу функцию загрузки (убедитесь, что имя совпадает: renderVacationsStub)
+            await renderVacationsStub();
+        } catch (err) {
+            alert(err.message);
+            if (submitBtn) submitBtn.disabled = false;
         }
     });
-});
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const target = btn.dataset.target;
+
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+            document.querySelectorAll('.tab-panel').forEach(panel => {
+                panel.hidden = (panel.id !== target);
+            });
+
+            if (target === 'tab-vacations' && !vacationsLoaded) {
+                renderVacationsStub();
+            }
+            if (target === 'tab-balance' && !balanceLoaded) {
+                loadBalance();
+            }
+            if (target === 'tab-schedule' && !scheduleLoaded) {
+                loadSchedule();
+            }
+        });
+    });
+
+    document.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.js-save-status');
+        if (!btn) return;
+
+        const { userId, vacationId } = btn.dataset;
+        const select = document.getElementById(`status-select-${vacationId}`);
+        const newStatus = select ? select.value : '';
+
+        if (!newStatus) {
+            alert('Выберите новый статус из выпадающего списка.');
+            return;
+        }
+
+        btn.disabled = true;
+        const originalText = btn.textContent;
+        btn.textContent = 'Сохранение...';
+
+        try {
+            const resp = await fetch(`/vacations/api/v1/users/${userId}/vacations/${vacationId}/status`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'Accept': 'application/json'
+                },
+                body: new URLSearchParams({ status: newStatus })
+            });
+
+            if (!resp.ok) {
+                throw new Error((await resp.text()) || `Ошибка сервера: ${resp.status}`);
+            }
+
+            vacationsLoaded = false;
+            balanceLoaded = false;
+            scheduleLoaded = false;
+
+            await renderVacationsStub();
+        } catch (err) {
+            alert(`Не удалось сохранить статус: ${err.message}`);
+            btn.disabled = false;
+            btn.textContent = originalText;
+        }
+    });
+
+
+
 </script>
 {{end}}

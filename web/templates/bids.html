@@ -1,7 +1,7 @@
 {{define "title"}}Заявки{{end}}
 
 {{define "content"}}
-<div class="user-page">
+<div class="user-page bids-page">
     <section class="card card--profile">
         <div class="card-header">
             <h2>Заявки</h2>
@@ -20,7 +20,7 @@
                     <th>Отчество</th>
                     <th>Должность</th>
                     <th>Начало отпуска</th>
-                    <th>Остаток дней</th>
+                    <th>Осталось дней</th>
                     <th>Действия</th>
                 </tr>
             </thead>
@@ -31,6 +31,38 @@
 
 <script>
     let bidsLoaded = false;
+
+    async function approveBid(bidId, userId, btn) {
+        if (!bidId || !userId) {
+            alert('Ошибка: не найдены ID заявки или пользователя.');
+            return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Подтверждение...';
+
+        try {
+            const response = await fetch(`/vacations/api/v1/users/${userId}/vacations/${bidId}/approve`, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json'
+                }
+            });
+
+            if (!response.ok) {
+                const errText = await response.text();
+                throw new Error(errText || `Ошибка сервера: ${response.status}`);
+            }
+
+            // Перезагружаем список заявок (подтверждённая исчезнет, т.к. статус стал APPROVED)
+            await loadBids();
+        } catch (err) {
+            alert(`Не удалось подтвердить заявку: ${err.message}`);
+            btn.disabled = false;
+            btn.textContent = 'Подтвердить';
+        }
+    }
+
 
     async function loadBids() {
         const statusEl = document.getElementById('bids-status');
@@ -68,8 +100,7 @@
                         bid.patronymic ?? bid.Patronymic ?? '',
                         bid.position ?? bid.Position ?? '',
                         bid.vacation_start ?? bid.VacationStart ?? '',
-                        bid.left ?? bid.Left ?? '',
-                        bid.actions ?? bid.Actions ?? ''
+                        bid.left ?? bid.Left ?? ''
                     ];
 
                     fields.forEach(value => {
@@ -77,6 +108,21 @@
                         td.textContent = value;
                         tr.appendChild(td);
                     });
+
+                    // Последняя ячейка "Действия" с кнопкой "Подтвердить"
+                    const actionTd = document.createElement('td');
+                    const approveBtn = document.createElement('button');
+                    approveBtn.type = 'button';
+                    approveBtn.className = 'btn';
+                    approveBtn.textContent = 'Подтвердить';
+
+                    const bidId = bid.id ?? bid.ID;
+                    const userId = bid.user_id ?? bid.UserID;
+
+                    approveBtn.addEventListener('click', () => approveBid(bidId, userId, approveBtn));
+
+                    actionTd.appendChild(approveBtn);
+                    tr.appendChild(actionTd);
 
                     tbodyEl.appendChild(tr);
                 });
@@ -100,4 +146,5 @@
 
     document.addEventListener('DOMContentLoaded', loadBids);
 </script>
+
 {{end}}

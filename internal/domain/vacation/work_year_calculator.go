@@ -88,15 +88,11 @@ func (c WorkYearCalculator) FindYearStatWithEnds(
 	}
 
 	year := func(from, to time.Time, manual, isStored bool) YearStat {
-		asOf := to
-		if asOf.After(now) {
-			asOf = now
-		}
 		return YearStat{
 			From:      from,
 			To:        to,
 			Base:      BaseAnnualDays,
-			Seniority: seniorityAt(asOf),
+			Seniority: seniorityAt(from),
 			Irregular: irregularDays(irregular),
 			Shifts:    shiftsOverlapping(shifts, from, to),
 			Manual:    manual,
@@ -106,20 +102,23 @@ func (c WorkYearCalculator) FindYearStatWithEnds(
 
 	result := make([]YearStat, 0, len(stored))
 	cursor := hiredAt
-
 	for _, y := range stored {
 		if !cursor.Before(now) {
 			return result, nil
 		}
-		yearEnd := y.End.Time().AddDate(0, 0, 1)
+		var yearEnd time.Time
+		if y.Manual {
+			yearEnd = y.End.Time().AddDate(0, 0, 1)
+		} else {
+			yearEnd = calcShiftedYearEnd(cursor, shifts)
+		}
 		result = append(result, year(cursor, yearEnd, y.Manual, true))
 		cursor = yearEnd
 	}
 
 	for cursor.Before(now) {
 		yearStart := cursor
-		yearEnd := yearStart.AddDate(1, 0, 0)
-		yearEnd = yearEnd.AddDate(0, 0, shiftDaysForYear(yearStart, yearEnd, shifts))
+		yearEnd := calcShiftedYearEnd(yearStart, shifts)
 
 		manual := false
 		if lastDay, ok := lastDays[len(result)+1]; ok && !lastDay.Before(yearStart) {
@@ -173,11 +172,14 @@ func (c WorkYearCalculator) CurrentYear(stats []YearStat, now time.Time, used in
 // SeniorityAtFromHired — дни за выслугу лет на дату at. Начисляются только
 // государственным служащим; стаж — с даты приёма плюс стаж госслужбы до приёма (priorDays).
 func (c WorkYearCalculator) SeniorityAtFromHired(hiredAt time.Time, priorDays int, civilServant bool) func(at time.Time) int {
+	// Виртуальная дата начала стажа с учётом дней до приёма
+	effectiveStart := hiredAt.AddDate(0, 0, -priorDays)
+
 	return func(at time.Time) int {
 		if !civilServant {
 			return 0
 		}
-		years := fullYears(hiredAt, at) + priorDays/365
+		years := fullYears(effectiveStart, at)
 		return seniorityForExperience(years)
 	}
 }
@@ -206,6 +208,8 @@ func WorkedMonths(from, now time.Time, excludedDays int) int {
 
 func seniorityForExperience(years int) int {
 	switch {
+	case years < 1:
+		return 0
 	case years < 5:
 		return 1
 	case years < 10:
@@ -329,4 +333,17 @@ func UsedDaysInYear(vacations []*Vacation, year YearStat, h Holidays) UsedByKind
 		})
 	}
 	return result
+}
+
+func calcShiftedYearEnd(yearStart time.Time, shifts []Shift) time.Time {
+	baseEnd := yearStart.AddDate(1, 0, 0)
+	yearEnd := baseEnd
+	for {
+		shift := shiftDaysForYear(yearStart, yearEnd, shifts)
+		newEnd := baseEnd.AddDate(0, 0, shift)
+		if !newEnd.After(yearEnd) {
+			return newEnd
+		}
+		yearEnd = newEnd
+	}
 }

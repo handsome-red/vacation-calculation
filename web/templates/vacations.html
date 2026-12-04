@@ -50,10 +50,14 @@
                     {{if eq .StatusCode "DRAFT"}}
                     <form method="POST" action="/vacations/api/v1/users/{{$.UserID}}/vacations/{{.ID}}/approve"
                         style="display:inline;">
-                        <button type="submit" class="btn btn-sm">Утвердить</button>
+                        <button type="button" class="btn js-approve-vacation" data-user-id="{{$.UserID}}"
+                            data-vacation-id="{{.ID}}">
+                            Утвердить
+                        </button>
                     </form>
                     {{end}}
-                    <form method="POST" action="/vacations/api/v1/users/{{$.UserID}}/vacations/{{.ID}}/delete" style="display:inline;"
+                    <form method="POST" action="/vacations/api/v1/users/{{$.UserID}}/vacations/{{.ID}}/delete"
+                        style="display:inline;"
                         data-confirm="Удалить из базы отпуск {{.StartDate}} — {{.EndDate}} ({{.Kind}})? Запись и история её переносов будут удалены без возможности восстановления. Чтобы сохранить историю, вместо удаления смените статус на «Отменён»."
                         data-confirm-label="Удалить" data-danger>
                         <button type="submit" class="btn-link-danger">Удалить</button>
@@ -94,7 +98,8 @@
     {{end}}
     {{if .Hidden}}
     <p class="muted">Показаны отпуска за последние 3 года и запланированные. Скрыто более ранних: {{.Hidden}}.
-        <a href="/vacations/api/v1/users/{{.UserID}}/vacations?all=1">Показать все</a></p>
+        <a href="/vacations/api/v1/users/{{.UserID}}/vacations?all=1">Показать все</a>
+    </p>
     {{else if .ShowAll}}
     <p class="muted"><a href="/vacations/api/v1/users/{{.UserID}}/vacations">Только последние 3 года</a></p>
     {{end}}

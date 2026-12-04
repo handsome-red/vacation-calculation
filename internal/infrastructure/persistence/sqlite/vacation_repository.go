@@ -148,6 +148,23 @@ func (r *vacationRepository) FindApprovedEndingFrom(ctx context.Context, from da
 	return rowsToDomain(rows)
 }
 
+func (r *vacationRepository) FindUpcomingBids(ctx context.Context, from, to date.Date) ([]*vacation.Vacation, error) {
+	const q = `SELECT ` + selectVacationColumns + `
+		FROM vacations
+		WHERE status = 'DRAFT'
+		  AND start_date >= ?
+		  AND start_date <= ?
+		ORDER BY start_date ASC
+	`
+
+	var rows []vacationRow
+	if err := r.db.SelectContext(ctx, &rows, q, from.ISO(), to.ISO()); err != nil {
+		return nil, fmt.Errorf("find upcoming bids: %w", err)
+	}
+
+	return rowsToDomain(rows)
+}
+
 func (r *vacationRepository) FindByUserIDInRange(
 	ctx context.Context,
 	userID user.UserID,

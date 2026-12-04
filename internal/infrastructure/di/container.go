@@ -85,8 +85,8 @@ type Container struct {
 	UpdateUserUseCase      *update_user.Handler
 	UserEditFormUseCase    *edit_form.Handler
 	WorkYearsUseCase       *work_years.Handler
-	GetBalanceUseCase	*get_balance.Handler
-	UpdateBalanceUseCase *update_balance.Handler
+	GetBalanceUseCase      *get_balance.Handler
+	UpdateBalanceUseCase   *update_balance.Handler
 	SetWorkYearUseCase     *set_work_year.Handler
 	// Сохранение закончившихся рабочих лет: при запуске и раз в сутки.
 	FreezeWorkYearsUseCase *freeze_work_years.Handler
@@ -95,7 +95,7 @@ type Container struct {
 	ChangeVacationStatusUseCase *change_status.Handler
 	DeleteVacationUseCase       *delete_vacation.Handler
 
-	BidsPageUseCase			*bids_page.Handler
+	BidsPageUseCase *bids_page.Handler
 
 	CreateVacationUseCase   *create_vacations.Handler
 	GetTransferFormUseCase  *get_transfer_form.Handler
@@ -112,7 +112,7 @@ type Container struct {
 	NewCalendarDayUseCase     *new_calendar_day.Handler
 
 	// График отпусков
-	GetUserSchudeleUseCase	*get_user_schedule.Handler
+	GetUserSchudeleUseCase *get_user_schedule.Handler
 	GetScheduleUseCase     *get_schedule.Handler
 	ApproveScheduleUseCase *approve_schedule.Handler
 	ScheduleRenderer       ports.ScheduleRenderer
@@ -175,13 +175,13 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 	approveScheduleUseCase := approve_schedule.NewHandler(userRepo, vacationRepo)
 	getActiveUsersUseCase := list_users.NewHandler(userRepo, districtRepo, departmentRepo, log)
 
-	bidsPageUseCase := bids_page.NewHandler()
+	bidsPageUseCase := bids_page.NewHandler(userRepo, vacationRepo)
 
 	createVacationUseCase := create_vacations.NewHandler(vacationRepo, userRepo, leaveService)
 	approveVacationUseCase := approve_vacation.NewHandler(vacationRepo, userRepo, leaveService)
 	changeVacationStatusUseCase := change_status.NewHandler(vacationRepo, leaveService)
 	getTransferFormUseCase := get_transfer_form.NewHandler(vacationRepo)
-	getUserVacationsUseCase := get_user_vacations.NewHandler(vacationRepo, openingRepo)
+	getUserVacationsUseCase := get_user_vacations.NewHandler(vacationRepo, openingRepo, calendarDayRepo)
 	getVacationFormUseCase := get_vacation_form.NewHandler(userRepo, leaveService)
 	getCalendarUseCase := get_calendar.NewHandler(calendarDayRepo)
 	userCalendarUseCase := get_user_calendar.NewHandler(calendarDayRepo, vacationRepo)
@@ -246,7 +246,7 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 		GetRegisterFormUseCase: getRegisterFormUseCase,
 		UpdateUserUseCase:      updateUserUseCase,
 		WorkYearsUseCase:       workYearsUseCase,
-		ExportReportUseCase:         exportReportUseCase,
+		ExportReportUseCase:    exportReportUseCase,
 		SetWorkYearUseCase:     setWorkYearUseCase,
 		FreezeWorkYearsUseCase: freezeWorkYearsUseCase,
 		UserEditFormUseCase:    userEditFormUseCase,
@@ -255,7 +255,7 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 		ListUsersUseCase:            getActiveUsersUseCase,
 		DistrictRepo:                districtRepo,
 		DepartmentRepo:              departmentRepo,
-		BidsPageUseCase: bidsPageUseCase,
+		BidsPageUseCase:             bidsPageUseCase,
 		CreateVacationUseCase:       createVacationUseCase,
 		GetTransferFormUseCase:      getTransferFormUseCase,
 		ApproveVacationUseCase:      approveVacationUseCase,
@@ -270,13 +270,13 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 		CreateShiftUseCase:          createShiftUseCase,
 		SendRemindersUseCase:        sendRemindersUseCase,
 		SendCarryoverUseCase:        sendCarryoverUseCase,
-		GetUserSchudeleUseCase: getUserSchudeleUseCase,
+		GetUserSchudeleUseCase:      getUserSchudeleUseCase,
 		GetScheduleUseCase:          getScheduleUseCase,
 		ApproveScheduleUseCase:      approveScheduleUseCase,
 		ScheduleRenderer:            docx.NewScheduleRenderer(),
 		ShiftFormUseCase:            shiftFormUseCase,
 		GetBalanceUseCase:           getBalanceUseCase,
-		UpdateBalanceUseCase: updateBalanceUseCase,
+		UpdateBalanceUseCase:        updateBalanceUseCase,
 	}, nil
 }
 
