@@ -26,10 +26,10 @@ type UserFilter struct {
 	DepartmentTitle string
 	TotalExperience string
 
-	DistrictCode   string
+	DistrictCode string
 	// DistrictCodes — только эти территориальные отделы (права руководителя);
 	// nil — без ограничения, пустой — ни одного.
-	DistrictCodes  []string
+	DistrictCodes []string
 	// NoAdmins — без администраторов: руководитель ими не управляет.
 	NoAdmins       bool
 	DepartmentCode string
@@ -119,6 +119,7 @@ type WorkYearRepository interface {
 	Apply(ctx context.Context, userID user.UserID, years []vacation.WorkYear, vacations []vacation.VacationWorkYear, opening []vacation.OpeningUsage) error
 	// DeleteByUser удаляет сохранённые годы: после изменения даты приёма они считаются заново.
 	DeleteByUser(ctx context.Context, userID user.UserID) error
+	DeleteUnmanualFrom(ctx context.Context, userID user.UserID, from date.Date) error
 }
 
 // SessionRepository — сессии входа. Ключ — хеш токена из куки, не сам токен.

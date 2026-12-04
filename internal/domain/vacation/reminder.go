@@ -9,7 +9,10 @@ import (
 
 // ReminderDaysBefore — за сколько календарных дней до начала отпуска
 // сотруднику приходит уведомление.
-const ReminderDaysBefore = 28
+const (
+	ReminderDaysBefore       = 28
+	ReminderDaysBeforeSecond = 16
+)
 
 // UpcomingVacation — непрерывный отпуск сотрудника. Записи, идущие встык
 // (дни из разных рабочих лет или видов), склеены в один период.

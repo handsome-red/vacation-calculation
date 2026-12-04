@@ -538,7 +538,9 @@
 
                 return `
                 <tr>
-                    <td><span class="status-dot status-dot--${v.StatusCode}" title="${v.Status}"></span></td>
+                        <td style="width: 32px; text-align: center;">
+                        <span class="status-dot status-dot--${v.StatusCode}" title="${v.Status}"></span>
+                    </td>
                     <td>${v.StartDate}</td>
                     <td>${v.EndDate}</td>
                     <td>${v.TotalDays}</td>
@@ -547,21 +549,16 @@
                     <td>${v.Status}</td>
                     ${canManage ? `
                         <td>
-                            <form id="status-form-${v.ID}" method="POST" action="/vacations/api/v1/users/${userId}/vacations/${v.ID}/status">
-                                <select name="status" aria-label="Новый статус отпуска" required style="min-width: 140px;">
-                                    <option value="" selected disabled>Выберите статус</option>
-                                    ${statusOptions}
-                                </select>
-                            </form>
+                            <select id="status-select-${v.ID}" name="status" aria-label="Новый статус отпуска" style="min-width: 165px;">
+                                <option value="" selected disabled>Выберите статус</option>
+                                ${statusOptions}
+                            </select>
                         </td>
                         <td style="white-space: nowrap;">
-                            ${v.StatusCode === 'DRAFT' ? `
-                                <button type="button" class="btn btn-sm js-approve-vacation" data-user-id="${userId}" data-vacation-id="${v.ID}">
-                                    Утвердить
-                                </button>
-                            ` : ''}
+                            <button type="button" class="btn btn-sm js-save-status" data-user-id="${userId}" data-vacation-id="${v.ID}">
+                                Сохранить
+                            </button>
                         </td>
-
                     ` : ''}
                 </tr>
             `;
@@ -576,17 +573,17 @@
             }
 
             container.innerHTML = `
-            <table>
+            <table style="width: 100%;">
                 <thead>
                     <tr>
-                        <th></th>
-                        <th>Дата начала</th>
-                        <th>Дата конца</th>
-                        <th>Всего дней</th>
+                        <th style="width: 32px; padding: 8px 4px;"></th>
+                        <th style="width: 110px;">Дата начала</th>
+                        <th style="width: 110px;">Дата конца</th>
+                        <th style="width: 95px;">Всего дней</th>
                         <th>Вид отпуска</th>
-                        <th>Рабочий год (с)</th>
-                        <th>Статус</th>
-                        ${canManage ? '<th>Изменить статус</th><th>Действия</th>' : ''}
+                        <th style="width: 130px;">Рабочий год (с)</th>
+                        <th style="width: 110px;">Статус</th>
+                        ${canManage ? '<th style="width: 185px;">Изменить статус</th><th style="width: 105px;">Действия</th>' : ''}
                     </tr>
                 </thead>
                 <tbody>${rowsHtml}</tbody>
@@ -599,14 +596,14 @@
             if (showAllLink) {
                 showAllLink.addEventListener('click', (e) => {
                     e.preventDefault();
-                    loadVacations(true);
+                    renderVacationsStub(true);
                 });
             }
             const showRecentLink = document.getElementById('toggle-recent-vacations');
             if (showRecentLink) {
                 showRecentLink.addEventListener('click', (e) => {
                     e.preventDefault();
-                    loadVacations(false);
+                    renderVacationsStub(false);
                 });
             }
 
@@ -674,37 +671,49 @@
     });
 
     document.addEventListener('click', async (e) => {
-        const btn = e.target.closest('.js-approve-vacation');
+        const btn = e.target.closest('.js-save-status');
         if (!btn) return;
 
         const { userId, vacationId } = btn.dataset;
+        const select = document.getElementById(`status-select-${vacationId}`);
+        const newStatus = select ? select.value : '';
+
+        if (!newStatus) {
+            alert('Выберите новый статус из выпадающего списка.');
+            return;
+        }
+
         btn.disabled = true;
-        btn.textContent = 'Утверждение...';
+        const originalText = btn.textContent;
+        btn.textContent = 'Сохранение...';
 
         try {
-            const resp = await fetch(`/vacations/api/v1/users/${userId}/vacations/${vacationId}/approve`, {
+            const resp = await fetch(`/vacations/api/v1/users/${userId}/vacations/${vacationId}/status`, {
                 method: 'POST',
-                headers: { 'Accept': 'application/json' }
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'Accept': 'application/json'
+                },
+                body: new URLSearchParams({ status: newStatus })
             });
 
             if (!resp.ok) {
                 throw new Error((await resp.text()) || `Ошибка сервера: ${resp.status}`);
             }
 
-            // Вызываем вашу функцию загрузки данных пользователя/отпусков в user.html
-            if (typeof loadUser === 'function') {
-                await loadUser();
-            } else if (typeof loadVacations === 'function') {
-                await loadVacations();
-            } else {
-                location.reload();
-            }
+            vacationsLoaded = false;
+            balanceLoaded = false;
+            scheduleLoaded = false;
+
+            await renderVacationsStub();
         } catch (err) {
-            alert(`Не удалось утвердить отпуск: ${err.message}`);
+            alert(`Не удалось сохранить статус: ${err.message}`);
             btn.disabled = false;
-            btn.textContent = 'Утвердить';
+            btn.textContent = originalText;
         }
     });
+
+
 
 </script>
 {{end}}
