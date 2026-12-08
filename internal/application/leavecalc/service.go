@@ -155,6 +155,12 @@ func (s *Snapshot) Balances(at date.Date, capEarned bool) ([]vacation.YearBalanc
 	return vacation.BuildBalances(s.Stats, s.Vacations, s.Holidays, at, s.calc, capEarned)
 }
 
+// PlanningBalances — остатки для планирования: включают будущие рабочие годы с
+// полной нормой. В текущем году при capCurrent доступны только заработанные к at дни.
+func (s *Snapshot) PlanningBalances(at, today date.Date, capCurrent bool) ([]vacation.YearBalance, error) {
+	return vacation.BuildPlanningBalances(s.Stats, s.Vacations, s.Holidays, at, today, s.calc, capCurrent)
+}
+
 // YearOf — рабочий год, в который попадает дата d.
 func (s *Snapshot) YearOf(d date.Date) (vacation.YearStat, bool) {
 	t := d.Time()

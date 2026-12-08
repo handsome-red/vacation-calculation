@@ -18,16 +18,16 @@ import (
 
 // ScheduleHandler — график отпусков для кадровика: проверка, утверждение, выгрузка в Word.
 type ScheduleHandler struct {
-	getUserSchedule       	*get_user_schedule.Handler
-	get      			 	*get_schedule.Handler
-	approve					*approve_schedule.Handler
-	renderer 			 	ports.ScheduleRenderer
-	templates 				*Templates
-	logger    				ports.Logger
+	getUserSchedule *get_user_schedule.Handler
+	get             *get_schedule.Handler
+	approve         *approve_schedule.Handler
+	renderer        ports.ScheduleRenderer
+	templates       *Templates
+	logger          ports.Logger
 }
 
 func NewScheduleHandler(
-	getUserSchedule       	*get_user_schedule.Handler,
+	getUserSchedule *get_user_schedule.Handler,
 	get *get_schedule.Handler,
 	approve *approve_schedule.Handler,
 	renderer ports.ScheduleRenderer,
@@ -36,7 +36,7 @@ func NewScheduleHandler(
 ) *ScheduleHandler {
 	return &ScheduleHandler{getUserSchedule: getUserSchedule, get: get, approve: approve, renderer: renderer, templates: templates, logger: logger}
 }
-	
+
 func (h *ScheduleHandler) GetUserSchedule(w http.ResponseWriter, r *http.Request) {
 	userID, err := user.ParseUserID(r.PathValue("userId"))
 	if err != nil {
@@ -53,6 +53,7 @@ func (h *ScheduleHandler) GetUserSchedule(w http.ResponseWriter, r *http.Request
 	caller, _ := middleware.CallerFromContext(r.Context())
 
 	res, err := h.getUserSchedule.Handle(r.Context(), get_user_schedule.Query{
+		UserID: userID,
 		Year:   year,
 		Caller: caller,
 	})
@@ -116,7 +117,6 @@ func (h *ScheduleHandler) Page(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
-
 
 func (h *ScheduleHandler) Approve(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {

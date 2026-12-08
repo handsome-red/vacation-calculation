@@ -12,18 +12,15 @@ const (
 	StatusDraft     VacationStatus = "DRAFT"
 	StatusApproved  VacationStatus = "APPROVED"
 	StatusCancelled VacationStatus = "CANCELLED"
-	// StatusTransferred — отпуск перенесён на другие даты; новые даты — отдельная запись.
-	StatusTransferred VacationStatus = "TRANSFERRED"
 )
 
 // TODO
 // Отзыв - возврат из отпуска по производной необходимости (?)
 
 var vacationStatusMap = map[VacationStatus]string{
-	StatusDraft:       "Черновик",
-	StatusApproved:    "Принято",
-	StatusCancelled:   "Отменён",
-	StatusTransferred: "Перенесён",
+	StatusDraft:     "Черновик",
+	StatusApproved:  "Принято",
+	StatusCancelled: "Отменён",
 }
 
 // IsActive — отпуск действует: занимает даты и дни квоты.

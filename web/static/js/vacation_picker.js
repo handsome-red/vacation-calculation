@@ -1,4 +1,4 @@
-(function() {
+(function () {
     const el = document.getElementById("calendar");
     if (!el) return;
 
@@ -7,11 +7,11 @@
     const isAdmin = el.dataset.isAdmin === "true";
     const today = isoToday();
 
-    const MONTHS = ["Январь","Февраль","Март","Апрель","Май","Июнь",
-                    "Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
-    const WEEKDAYS = ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
-    const MONTHS_GENITIVE = ["января","февраля","марта","апреля","мая","июня",
-                             "июля","августа","сентября","октября","ноября","декабря"];
+    const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+        "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+    const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+    const MONTHS_GENITIVE = ["января", "февраля", "марта", "апреля", "мая", "июня",
+        "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 
     // Сообщение об ошибке на странице (ui.js); без него — обычный alert.
     const notify = (message) => (window.UI ? window.UI.notify(message) : alert(message));
@@ -41,24 +41,24 @@
             const p = fetch(`/vacations/api/v1/users/${userId}/calendar?year=${year}`, {
                 headers: { Accept: "application/json" },
             })
-            .then((res) => {
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                return res.json();
-            })
-            .then((data) => {
-                for (const d of data.days) {
-                    state.dayByDate.set(d.date, d);
-                    if (d.events && d.events.length > 0) {
-                        state.busyDates.add(d.date);
+                .then((res) => {
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    return res.json();
+                })
+                .then((data) => {
+                    for (const d of data.days) {
+                        state.dayByDate.set(d.date, d);
+                        if (d.events && d.events.length > 0) {
+                            state.busyDates.add(d.date);
+                        }
                     }
-                }
-                state.loaded.set(year, data);
-                return data;
-            })
-            .catch((err) => {
-                state.years.delete(year); // дать повторить попытку
-                throw err;
-            });
+                    state.loaded.set(year, data);
+                    return data;
+                })
+                .catch((err) => {
+                    state.years.delete(year); // дать повторить попытку
+                    throw err;
+                });
             state.years.set(year, p);
         }
         return state.years.get(year);
@@ -168,19 +168,19 @@
                 periods: state.periods.map((p) => ({ kind: p.kind, startDate: p.from, endDate: p.to })),
             }),
         })
-        .then(async (res) => {
-            const body = await res.json();
-            if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
-            limit.value = body;
-            return body;
-        })
-        .catch((err) => {
-            limit.error = err.message;
-            throw err;
-        })
-        .finally(() => {
-            if (state.limit === limit) render();
-        });
+            .then(async (res) => {
+                const body = await res.json();
+                if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+                limit.value = body;
+                return body;
+            })
+            .catch((err) => {
+                limit.error = err.message;
+                throw err;
+            })
+            .finally(() => {
+                if (state.limit === limit) render();
+            });
         state.limit = limit;
         return limit.promise;
     }
@@ -303,7 +303,7 @@
         if (!state.pendingStart) {
             state.pendingStart = date;
             render();
-            loadLimit(date).catch(() => {}); // ошибка показывается в подсказке
+            loadLimit(date).catch(() => { }); // ошибка показывается в подсказке
             return;
         }
 
@@ -332,7 +332,7 @@
             notify(limit.days > 0
                 ? `Вида «${kind.label}» доступно ${limit.days} дн.: с ${formatDate(from)} отпуск можно закончить не позже ${formatDate(limit.lastDay)}`
                 : `С ${formatDate(from)} нет доступных дней вида «${kind.label}». Выберите другой вид или другие даты`);
-            if (from !== state.pendingStart) loadLimit(state.pendingStart).catch(() => {});
+            if (from !== state.pendingStart) loadLimit(state.pendingStart).catch(() => { });
             render();
             return;
         }
@@ -391,7 +391,7 @@
             });
             // Начало уже выбрано — остаток пересчитывается для нового вида.
             if (state.pendingStart) {
-                loadLimit(state.pendingStart).catch(() => {});
+                loadLimit(state.pendingStart).catch(() => { });
                 render();
             }
         });
@@ -519,4 +519,112 @@
     function overlaps(a, b) {
         return a.from <= b.to && b.from <= a.to;
     }
-}) ();
+
+    async function calcEndDateWithCalendar(startIso, chargeableDays) {
+        if (!startIso || chargeableDays <= 0) return "";
+        // Подгружаем календарь на 2 года вперед на случай перехода через Новый год и праздники
+        const approxEnd = `${Number(startIso.slice(0, 4)) + 1}-12-31`;
+        await ensureYears(startIso, approxEnd);
+
+        let cursor = startIso;
+        let left = chargeableDays;
+
+        while (left > 0) {
+            const dayInfo = state.dayByDate.get(cursor);
+            if (!dayInfo?.isHoliday) {
+                left--;
+            }
+            if (left > 0) {
+                const d = new Date(`${cursor}T00:00:00`);
+                d.setDate(d.getDate() + 1);
+                cursor = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+            }
+        }
+        return cursor;
+    }
+
+    function nextDayIso(iso) {
+        const d = new Date(`${iso}T00:00:00`);
+        d.setDate(d.getDate() + 1);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+
+    const KIND_LABELS = {
+        base: "Базовый",
+        irregular: "Ненормированный",
+        seniority: "Выслуга лет",
+    };
+
+    // Состояние строк таблицы
+    let tableRows = [{ base: 0, irregular: 0, seniority: 0, startDate: "", endDate: "", totalDays: 0, workYear: "" }];
+
+    // 1. Вызывается при изменении полей в таблице -> обновляет state.periods и календарь
+    async function applyTableToCalendar() {
+        const newPeriods = [];
+
+        for (const row of tableRows) {
+            const total = (row.base || 0) + (row.irregular || 0) + (row.seniority || 0);
+            row.totalDays = total;
+
+            if (!row.startDate || total <= 0) {
+                row.endDate = "";
+                continue;
+            }
+
+            let cursor = row.startDate;
+            for (const kind of ["base", "irregular", "seniority"]) {
+                const days = row[kind] || 0;
+                if (days <= 0) continue;
+
+                const to = await calcEndDateWithCalendar(cursor, days);
+                newPeriods.push({
+                    from: cursor,
+                    to,
+                    kind,
+                    kindLabel: KIND_LABELS[kind],
+                });
+                cursor = nextDayIso(to);
+            }
+
+            row.endDate = newPeriods.at(-1)?.to || "";
+        }
+
+        state.periods = newPeriods;
+        state.pendingStart = null;
+        state.limit = null;
+        render(); // перерисует календарь и #selected-periods
+        notifyPeriodsChanged(); // отправит на /preview, который вернет рабочий год
+    }
+
+    // 2. Вызывается при клике в календаре (внутри renderPeriods) -> обновляет таблицу
+    function syncCalendarToTable() {
+        if (state.periods.length === 0) {
+            tableRows = [{ base: 0, irregular: 0, seniority: 0, startDate: "", endDate: "", totalDays: 0, workYear: "" }];
+            renderInputTable();
+            return;
+        }
+
+        const sorted = [...state.periods].sort((a, b) => a.from.localeCompare(b.from));
+        const rows = [];
+
+        for (const p of sorted) {
+            const days = countChargeableDays(p.from, p.to);
+            const last = rows.at(-1);
+
+            // Склеиваем смежные периоды в одну строку таблицы
+            if (last && nextDayIso(last.endDate) === p.from && ["base", "irregular", "seniority"].includes(p.kind)) {
+                last[p.kind] = (last[p.kind] || 0) + days;
+                last.endDate = p.to;
+                last.totalDays += days;
+            } else {
+                const row = { base: 0, irregular: 0, seniority: 0, startDate: p.from, endDate: p.to, totalDays: days, workYear: "" };
+                if (row[p.kind] !== undefined) row[p.kind] = days;
+                rows.push(row);
+            }
+        }
+
+        tableRows = rows;
+        renderInputTable();
+    }
+
+})();

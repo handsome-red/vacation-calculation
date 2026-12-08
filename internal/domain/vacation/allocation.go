@@ -139,6 +139,59 @@ func BuildBalances(
 	return out, nil
 }
 
+// BuildPlanningBalances считает остатки для планирования отпусков вплоть до
+// загруженного горизонта stats. В отличие от BuildBalances, включает и будущие
+// рабочие годы, которые ещё не начались: для них доступна вся норма. Для текущего
+// рабочего года при capCurrent доступны только дни, заработанные к at.
+func BuildPlanningBalances(
+	stats []YearStat,
+	vacations []*Vacation,
+	h Holidays,
+	at date.Date,
+	today date.Date,
+	calc WorkYearCalculator,
+	capCurrent bool,
+) ([]YearBalance, error) {
+	out := make([]YearBalance, 0, len(stats))
+
+	for _, s := range stats {
+		used := UsedDaysInYear(vacations, s, h)
+		remaining := map[Kind]int{
+			KindBase:      max(s.Base-used.Base, 0),
+			KindIrregular: max(s.Irregular-used.Irregular, 0),
+			KindSeniority: max(s.Seniority-used.Seniority, 0),
+		}
+
+		full := make(map[Kind]int, len(remaining))
+		for k, n := range remaining {
+			full[k] = n
+		}
+
+		// at внутри уже начавшегося рабочего года — ограничиваем заработанным.
+		// Для будущего года (From > today) действует полная норма.
+		if capCurrent &&
+			!s.From.After(today.Time()) &&
+			!at.Time().Before(s.From) &&
+			at.Time().Before(s.To) {
+			usedTotal := used.Base + used.Irregular + used.Seniority
+			info, err := calc.CurrentYear([]YearStat{s}, at.Time(), usedTotal)
+			if err != nil {
+				return nil, fmt.Errorf("earned days for %s: %w", s.From.Format("02.01.2006"), err)
+			}
+			capLeft := max(int(math.Floor(info.Earned))-usedTotal, 0)
+			for _, k := range AllocationOrder {
+				take := min(remaining[k], capLeft)
+				remaining[k] = take
+				capLeft -= take
+			}
+		}
+
+		out = append(out, YearBalance{Year: s, Remaining: remaining, Full: full})
+	}
+
+	return out, nil
+}
+
 // Allocate распределяет дни периодов по квотам: сначала самый старый рабочий год
 // с остатком. Период с выбранным видом списывается только из квоты этого вида,
 // автоматический (KindAuto) — в порядке AllocationOrder. Периоды с выбранным видом
@@ -173,7 +226,7 @@ func Allocate(periods []CreationPeriod, balances []YearBalance, h Holidays) ([]A
 					cur.End = d
 					continue
 				}
-				yi, kind, ok := quotas.next(p.Kind)
+				yi, kind, ok := quotas.next(p.Kind, d)
 				if !ok {
 					return nil, initial.notEnough(p.Kind, requested)
 				}
@@ -214,10 +267,15 @@ func Allocate(periods []CreationPeriod, balances []YearBalance, h Holidays) ([]A
 type yearQuotas struct {
 	kinds []map[Kind]int
 	left  []int
+	from  []time.Time
 }
 
 func newYearQuotas(balances []YearBalance) *yearQuotas {
-	q := &yearQuotas{kinds: make([]map[Kind]int, len(balances)), left: make([]int, len(balances))}
+	q := &yearQuotas{
+		kinds: make([]map[Kind]int, len(balances)),
+		left:  make([]int, len(balances)),
+		from:  make([]time.Time, len(balances)),
+	}
 	for i, b := range balances {
 		source := b.Full
 		if source == nil {
@@ -228,18 +286,21 @@ func newYearQuotas(balances []YearBalance) *yearQuotas {
 			q.kinds[i][k] = n
 		}
 		q.left[i] = b.Total()
+		q.from[i] = b.Year.From
 	}
 	return q
 }
 
 // next находит самый старый год и вид, из которых можно списать день.
-func (q *yearQuotas) next(k Kind) (year int, kind Kind, ok bool) {
+// Год, который начинается позже самого дня, не может оплатить этот день:
+// будущая квота доступна только с начала своего рабочего года.
+func (q *yearQuotas) next(k Kind, day date.Date) (year int, kind Kind, ok bool) {
 	order := []Kind{k}
 	if k == KindAuto {
 		order = AllocationOrder
 	}
 	for yi := range q.kinds {
-		if q.left[yi] <= 0 {
+		if q.left[yi] <= 0 || day.Time().Before(q.from[yi]) {
 			continue
 		}
 		for _, kind := range order {

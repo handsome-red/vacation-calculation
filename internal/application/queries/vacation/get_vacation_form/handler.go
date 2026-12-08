@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/handsome-red/vacation-calculation/internal/application/leavecalc"
+	"github.com/handsome-red/vacation-calculation/internal/domain/date"
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
 	"github.com/handsome-red/vacation-calculation/internal/domain/user"
 	"github.com/handsome-red/vacation-calculation/internal/domain/vacation"
@@ -32,7 +33,9 @@ func (h *Handler) Handle(ctx context.Context, q Query) (*Result, error) {
 	}
 
 	today := vacation.DateOf(time.Now())
-	snap, err := h.leave.Load(ctx, u, today, "")
+	// Показываем квоты не только на текущий, но и на следующий календарный год.
+	planningEnd := date.New(today.Year()+1, time.December, 31)
+	snap, err := h.leave.Load(ctx, u, planningEnd, "")
 	if err != nil {
 		return nil, err
 	}

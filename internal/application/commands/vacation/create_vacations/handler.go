@@ -208,7 +208,7 @@ func (h *Handler) plan(ctx context.Context, cmd Command, caller auth.Caller) (us
 	}
 
 	// 4. Распределение по квотам: от самого старого года с остатком.
-	allocations, balances, advance, err := allocate(snap, annual, manages)
+	allocations, balances, advance, err := allocate(snap, annual, manages, today)
 	if err != nil {
 		return user.UserID{}, nil, err
 	}
@@ -224,16 +224,16 @@ func (h *Handler) plan(ctx context.Context, cmd Command, caller auth.Caller) (us
 
 // allocate распределяет дни годовых отпусков по квотам. Сотруднику в текущем году
 // доступны только дни, заработанные к началу отпуска; администратору и руководителю
-// (manages) — вся норма года, тогда advance — предупреждение об этом. Сверх нормы дни
-// не списываются никому.
-func allocate(snap *leavecalc.Snapshot, annual []vacation.CreationPeriod, manages bool) (allocations []vacation.Allocation, balances []vacation.YearBalance, advance string, err error) {
+// (manages) — вся норма года, тогда advance — предупреждение об этом. Будущие
+// рабочие годы доступны с полной нормой. Сверх нормы дни не списываются никому.
+func allocate(snap *leavecalc.Snapshot, annual []vacation.CreationPeriod, manages bool, today date.Date) (allocations []vacation.Allocation, balances []vacation.YearBalance, advance string, err error) {
 	balanceDate := annual[0].Start
 	for _, p := range annual[1:] {
 		if p.Start.Before(balanceDate) {
 			balanceDate = p.Start
 		}
 	}
-	balances, err = snap.Balances(balanceDate, true)
+	balances, err = snap.PlanningBalances(balanceDate, today, true)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("failed to calculate balances: %w", err)
 	}
@@ -243,7 +243,7 @@ func allocate(snap *leavecalc.Snapshot, annual []vacation.CreationPeriod, manage
 	}
 
 	earnedErr := err
-	balances, err = snap.Balances(balanceDate, false)
+	balances, err = snap.PlanningBalances(balanceDate, today, false)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("failed to calculate balances: %w", err)
 	}
@@ -305,9 +305,10 @@ func (h *Handler) Limit(ctx context.Context, cmd Command, kind vacation.Kind, st
 		return nil, err
 	}
 
+	today := vacation.DateOf(time.Now())
 	fits := func(end date.Date) (bool, error) {
 		periods := append(append([]vacation.CreationPeriod{}, annual...), vacation.CreationPeriod{Kind: kind, Start: start, End: end})
-		_, _, _, err := allocate(snap, periods, manages)
+		_, _, _, err := allocate(snap, periods, manages, today)
 		switch {
 		case err == nil:
 			return true, nil

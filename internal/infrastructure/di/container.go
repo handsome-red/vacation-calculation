@@ -170,7 +170,7 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 	freezeWorkYearsUseCase := freeze_work_years.NewHandler(userRepo, leaveService, log)
 
 	getUserUseCase := get_user.NewHandler(userRepo, leaveService, wc, log)
-	getUserSchudeleUseCase := get_user_schedule.NewHandler()
+	getUserSchudeleUseCase := get_user_schedule.NewHandler(userRepo, vacationRepo, calendarDayRepo)
 	getScheduleUseCase := get_schedule.NewHandler(userRepo, districtRepo, departmentRepo, leaveService)
 	approveScheduleUseCase := approve_schedule.NewHandler(userRepo, vacationRepo)
 	getActiveUsersUseCase := list_users.NewHandler(userRepo, districtRepo, departmentRepo, log)

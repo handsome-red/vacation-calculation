@@ -1,8 +1,12 @@
 package get_user_schedule
 
-import "github.com/handsome-red/vacation-calculation/internal/domain/auth"
+import (
+	"github.com/handsome-red/vacation-calculation/internal/domain/auth"
+	"github.com/handsome-red/vacation-calculation/internal/domain/user"
+)
 
 type Query struct {
+	UserID user.UserID
 	Year   int
 	Caller auth.Caller
 }
@@ -17,7 +21,7 @@ type Vacations struct {
 	Irregular     int    `json:"irregular"`
 	IrregularDate string `json:"irregular_date"`
 
-	Seniority     int `json:"seniority"`
+	Seniority     int    `json:"seniority"`
 	SeniorityDate string `json:"seniority_date"`
 
 	WorkPeriod string `json:"work_period"`

@@ -15,6 +15,7 @@
         <button type="button" class="tab-btn" data-target="tab-vacations">Отпуска</button>
         <button type="button" class="tab-btn" data-target="tab-balance">Баланс</button>
         <button type="button" class="tab-btn" data-target="tab-schedule">График отпусков</button>
+        <button type="button" class="tab-btn" data-target="tab-workyear">Рабочие года</button>
     </div>
 
     <div id="tab-stats" class="tab-panel">
@@ -90,62 +91,67 @@
                 </table>
             </section>
 
-            <section class="card card--entitlement">
+            <section id="tab-workyear" class="card tab-panel" hidden data-user-id="{{.UserID}}">
                 <div class="card-header">
+                    <h2>Рабочие года</h2>
                     {{if .CanManage}}
-                    <a class="btn" href="/vacations/api/v1/users/{{.UserID}}/shift/new">Добавить сдвиг</a>
-                    <a class="btn" href="/vacations/users/{{.UserID}}/work-years">Границы рабочих лет</a>
-                    <a class="btn" href="/vacations/users/{{.UserID}}/history">Журнал изменений</a>
+                    <div class="card-actions" style="display: flex; gap: 8px;">
+                        <a class="btn" href="/vacations/api/v1/users/{{.UserID}}/shift/new">Добавить сдвиг</a>
+                        <a class="btn" href="/vacations/users/{{.UserID}}/work-years">Границы рабочих лет</a>
+                        <a class="btn" href="/vacations/users/{{.UserID}}/history">Журнал изменений</a>
+                    </div>
                     {{end}}
                 </div>
-                <table>
-                    <thead>
-                        <tr>
-                            <th></th>
-                            <th>От</th>
-                            <th>До</th>
-                            <th>Основной</th>
-                            <th>Ненормированный</th>
-                            <th>Выслуга лет</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {{range $i, $y := .YearStats}}
-                        <tr class="row" data-toggle>
-                            <td class="col-toggle">
-                                <button type="button" class="chevron" aria-expanded="false"
-                                    aria-controls="details-{{$i}}">▸</button>
-                            </td>
-                            <td>{{$y.From}}</td>
-                            <td>{{$y.To}}</td>
-                            <td>{{$y.Base}}</td>
-                            <td>{{$y.Irregular}}</td>
-                            <td>{{$y.Seniority}}</td>
-                        </tr>
-                        <tr class="row-details" id="details-{{$i}}" hidden>
-                            <td colspan="6">
-                                {{if $y.Shifts}}
-                                <ul class="subinterval-list">
-                                    {{range $y.Shifts}}
-                                    <li class="subinterval">
-                                        <span class="subinterval__dates">{{.From}} — {{.To}}</span>
-                                        <span class="subinterval__reason">{{.Reason}}</span>
-                                    </li>
-                                    {{end}}
-                                </ul>
-                                {{else}}
-                                <p class="muted">Подинтервалов нет</p>
-                                {{end}}
-                            </td>
-                        </tr>
-                        {{else}}
-                        <tr>
-                            <td colspan="6">Рабочих лет пока нет</td>
-                        </tr>
-                        {{end}}
-                    </tbody>
-                </table>
 
+                <div id="workyears-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th></th>
+                                <th>От</th>
+                                <th>До</th>
+                                <th>Основной</th>
+                                <th>Ненормированный</th>
+                                <th>Выслуга лет</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {{range $i, $y := .YearStats}}
+                            <tr class="row" data-toggle>
+                                <td class="col-toggle">
+                                    <button type="button" class="chevron" aria-expanded="false"
+                                        aria-controls="details-{{$i}}">▸</button>
+                                </td>
+                                <td>{{$y.From}}</td>
+                                <td>{{$y.To}}</td>
+                                <td>{{$y.Base}}</td>
+                                <td>{{$y.Irregular}}</td>
+                                <td>{{$y.Seniority}}</td>
+                            </tr>
+                            <tr class="row-details" id="details-{{$i}}" hidden>
+                                <td colspan="6">
+                                    {{if $y.Shifts}}
+                                    <ul class="subinterval-list">
+                                        {{range $y.Shifts}}
+                                        <li class="subinterval">
+                                            <span class="subinterval__dates">{{.From}} — {{.To}}</span>
+                                            <span class="subinterval__reason">{{.Reason}}</span>
+                                        </li>
+                                        {{end}}
+                                    </ul>
+                                    {{else}}
+                                    <p class="muted">Подинтервалов нет</p>
+                                    {{end}}
+                                </td>
+                            </tr>
+                            {{else}}
+                            <tr>
+                                <td colspan="6">Рабочих лет пока нет</td>
+                            </tr>
+                            {{end}}
+                        </tbody>
+                    </table>
+                </div>
             </section>
 
             <section class="card card--balance">
@@ -228,11 +234,14 @@
         <div id="schedule-container"></div>
     </section>
 
+    <section id="tab-workyear" class="card tab-panel" hidden data-user-id="{{.UserID}}">
+        <div class="card-header">
+            <h2>Рабочие года</h2>
+        </div>
+        <div id="workyears-container"></div>
+    </section>
 </div>
 
-<div class="container">
-    <a class="btn" href="/vacations/api/v1/users/{{.UserID}}/vacations">Посмотреть отпуска</a>
-</div>
 <p><a href="/vacations/users">← К списку</a></p>
 </div>
 
@@ -240,6 +249,7 @@
     let vacationsLoaded = false;
     let balanceLoaded = false;
     let scheduleLoaded = false;
+    let workYearsLoaded = false;
 
     async function loadSchedule() {
         const tab = document.getElementById('tab-schedule');
@@ -713,7 +723,30 @@
         }
     });
 
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const targetId = btn.dataset.target;
+            const targetPanel = document.getElementById(targetId);
+            if (!targetPanel) return;
 
+            // 1. Обновляем активное состояние кнопок
+            document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+
+            // 2. Скрываем все панели и показываем выбранную
+            document.querySelectorAll('.tab-panel').forEach((panel) => {
+                panel.hidden = true;
+            });
+            targetPanel.hidden = false;
+
+            // 3. При открытии вкладки «Рабочие года» инициализируем/обновляем её содержимое
+            if (targetId === 'tab-workyear') {
+                window.dispatchEvent(new CustomEvent('workyear-tab-opened', {
+                    detail: { userId: targetPanel.dataset.userId }
+                }));
+            }
+        });
+    });
 
 </script>
 {{end}}

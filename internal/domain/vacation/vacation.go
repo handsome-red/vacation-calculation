@@ -95,17 +95,6 @@ func (v *Vacation) Reject(now time.Time) error {
 	return nil
 }
 
-// MarkTransferred помечает отпуск перенесённым: запись остаётся в истории,
-// но больше не занимает даты и дни квоты.
-func (v *Vacation) MarkTransferred(now time.Time) error {
-	if !v.status.IsActive() {
-		return ErrVacationNotTransferable
-	}
-	v.status = StatusTransferred
-	v.updatedAt = now.UTC()
-	return nil
-}
-
 func (v *Vacation) ChangeStatus(status VacationStatus, now time.Time) error {
 	validatedStatus, err := NewVacationStatus(status.ISO())
 	if err != nil {
@@ -113,7 +102,7 @@ func (v *Vacation) ChangeStatus(status VacationStatus, now time.Time) error {
 	}
 	// Перенос меняет статус только через MarkTransferred, и перенесённый отпуск
 	// не возвращается в работу — иначе разойдётся история переносов.
-	if v.status == validatedStatus || validatedStatus == StatusTransferred || v.status == StatusTransferred {
+	if v.status == validatedStatus {
 		return ErrStatusInvalid
 	}
 	v.status = validatedStatus
@@ -136,25 +125,25 @@ func (v *Vacation) WorkYearStart() date.Date { return v.workYearPeriod.start }
 func (v *Vacation) WorkYearEnd() date.Date   { return v.workYearPeriod.end }
 
 type ReconstructVacationParams struct {
-	ID              VacationID
-	UserID          user.UserID
-	Status          VacationStatus
-	Kind            Kind
-	VacationPeriod  Period
-	WorkYearPeriod  Period
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID             VacationID
+	UserID         user.UserID
+	Status         VacationStatus
+	Kind           Kind
+	VacationPeriod Period
+	WorkYearPeriod Period
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 func ReconstructVacation(p ReconstructVacationParams) *Vacation {
 	return &Vacation{
-		id:              p.ID,
-		userID:          p.UserID,
-		status:          p.Status,
-		kind:            p.Kind,
-		vacationPeriod:  p.VacationPeriod,
-		workYearPeriod:  p.WorkYearPeriod,
-		createdAt:       p.CreatedAt,
-		updatedAt:       p.UpdatedAt,
+		id:             p.ID,
+		userID:         p.UserID,
+		status:         p.Status,
+		kind:           p.Kind,
+		vacationPeriod: p.VacationPeriod,
+		workYearPeriod: p.WorkYearPeriod,
+		createdAt:      p.CreatedAt,
+		updatedAt:      p.UpdatedAt,
 	}
 }
