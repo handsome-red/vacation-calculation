@@ -157,12 +157,12 @@ func NewContainer(ctx context.Context, cfg config.Config, log ports.Logger) (*Co
 
 	var openingRepo ports.OpeningUsageRepository = sqlite.NewOpeningUsageRepository(db)
 	var workYearRepo ports.WorkYearRepository = sqlite.NewWorkYearRepository(db)
-	updateUserUseCase := update_user.NewHandler(userRepo, districtRepo, departmentRepo, vacationRepo, openingRepo, workYearRepo, shiftRepo, leave, hasher)
 	userEditFormUseCase := edit_form.NewHandler(userRepo, getRegisterFormUseCase)
-
+	
 	bootstrapAdminUseCase := bootstrap_admin.NewHandler(userRepo, registerUserUseCase)
-
+	
 	leaveService := leavecalc.NewService(userRepo, vacationRepo, shiftRepo, calendarDayRepo, openingRepo, workYearRepo, wc)
+	updateUserUseCase := update_user.NewHandler(userRepo, districtRepo, departmentRepo, vacationRepo, openingRepo, workYearRepo, shiftRepo, leaveService, hasher)
 	workYearsUseCase := work_years.NewHandler(userRepo, leaveService)
 	getBalanceUseCase := get_balance.NewHandler(userRepo, leaveService)
 	updateBalanceUseCase := update_balance.NewHandler(userRepo, openingRepo, leaveService)

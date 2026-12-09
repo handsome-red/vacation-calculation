@@ -329,7 +329,7 @@ func (h *UserHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		DistrictCode:    r.FormValue("district"),
 		WorkdayDuration: workday,
 		Email:           r.FormValue("email"),
-		IsInvalid:       r.FormValue("is_invalid") == "true",
+		InMaternity:       r.FormValue("is_invalid") == "true",
 		Password:        r.FormValue("password"),
 	}
 	cmd.Caller, _ = authmiddleware.CallerFromContext(r.Context())
@@ -355,7 +355,7 @@ func (h *UserHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		LastName: cmd.LastName, FirstName: cmd.FirstName, MiddleName: cmd.MiddleName,
 		Email: cmd.Email, BirthDate: cmd.BirthDate, Position: cmd.Position, HiredAt: cmd.HiredAt,
 		Experience: r.FormValue("experience"), District: cmd.DistrictCode, Department: cmd.DepartmentCode,
-		WorkdayDuration: r.FormValue("workday_duration"), IsInvalid: cmd.IsInvalid,
+		WorkdayDuration: r.FormValue("workday_duration"), IsInvalid: cmd.InMaternity,
 	}
 	view.Error = err.Error()
 	w.WriteHeader(http.StatusBadRequest)
