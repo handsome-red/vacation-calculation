@@ -6,6 +6,7 @@ package leavecalc
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/handsome-red/vacation-calculation/internal/domain/date"
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
@@ -66,6 +67,20 @@ func (s *Service) Load(ctx context.Context, u *user.User, until date.Date, exclu
 	if err != nil {
 		return nil, fmt.Errorf("shifts: %w", err)
 	}
+
+	// Открытый декрет (To.IsZero()) тянется до границы расчёта,
+	// чтобы рабочий год автоматически сдвигался, пока сотрудник не вышел.
+	now := time.Now()
+	for i := range shifts {
+		if shifts[i].To.IsZero() {
+			effectiveTo := until.Time()
+			if now.After(effectiveTo) {
+				effectiveTo = now
+			}
+			shifts[i].To = effectiveTo
+		}
+	}
+
 	shifts = vacation.WithUnpaidLeaves(shifts, vacations)
 
 	stored, err := s.workYearRepo.ListByUser(ctx, u.ID())

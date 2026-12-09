@@ -54,6 +54,7 @@ window.addEventListener('periods-changed', async (e) => {
 
     if (root) renderQuotas(root, { ...APP, yearStats: withReserved(mergeYears(APP.yearStats, body.years || []), body.allocations) });
     renderAllocation(body.allocations);
+    syncTableWorkYears(body.allocations);
     renderBox('notices', 'Внимание: дни используются позже срока переноса (не позднее 12 месяцев после окончания рабочего года):', body.notices || []);
     renderBox('warnings', 'Правила не соблюдены — отпуск будет оформлен правами администратора:', body.warnings || []);
     if (confirmBtn) confirmBtn.disabled = false;
@@ -144,4 +145,34 @@ function renderError(message) {
 function formatDate(iso) {
     const [y, m, d] = iso.split('-');
     return `${d}.${m}.${y}`;
+}
+
+function syncTableWorkYears(allocations) {
+    const trs = document.querySelectorAll('#vacation-table-editor tbody tr');
+    if (trs.length === 0) return;
+
+    let allocIdx = 0;
+    trs.forEach((tr) => {
+        const totalDays = Number(tr.querySelector('[data-col="totalDays"]')?.textContent) || 0;
+        const startVal = tr.querySelector('[data-field="startDate"]')?.value;
+        const workYearCell = tr.querySelector('[data-col="workYear"]');
+        if (!workYearCell) return;
+
+        if (!startVal || totalDays <= 0 || !allocations || allocations.length === 0) {
+            workYearCell.textContent = '—';
+            return;
+        }
+
+        let covered = 0;
+        const years = new Set();
+
+        while (allocIdx < allocations.length && covered < totalDays) {
+            const a = allocations[allocIdx++];
+            if (!KIND_ORDER.includes(a.kind)) continue;
+            covered += a.days;
+            years.add(formatDate(a.workYearStart));
+        }
+
+        workYearCell.textContent = years.size > 0 ? [...years].join(', ') : '—';
+    });
 }

@@ -25,7 +25,8 @@ type Command struct {
 	DistrictCode    string
 	WorkdayDuration int
 	Email           string
-	IsInvalid       bool
+	InMaternity   bool
+	MaternityDate string // формат YYYY-MM-DD (дата ухода или дата выхода)
 	// Password — новый пароль; пусто — не менять.
 	Password string
 	// Caller — кто изменяет: администратор или руководитель теротдела сотрудника.

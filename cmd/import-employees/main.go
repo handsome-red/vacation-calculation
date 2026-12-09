@@ -287,7 +287,7 @@ func (i *importer) update(ctx context.Context, u *user.User, e employeeJSON) err
 	if err := u.UpdateProfile(user.Profile{
 		LastName: e.LastName, FirstName: e.FirstName, MiddleName: e.MiddleName, BirthDate: birth,
 		Position: position, HiredAt: hired, ExperienceDays: e.Experience, Department: department,
-		District: district, WorkdayDuration: workday, Email: email, IsInvalid: u.IsInvalid(),
+		District: district, WorkdayDuration: workday, Email: email, InMarernity: u.IsInvalid(),
 	}); err != nil {
 		return err
 	}

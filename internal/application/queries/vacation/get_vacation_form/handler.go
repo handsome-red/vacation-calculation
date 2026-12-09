@@ -84,6 +84,6 @@ func (h *Handler) Handle(ctx context.Context, q Query) (*Result, error) {
 func FormatYearRange(s vacation.YearStat) string {
 	return fmt.Sprintf("%s-%s",
 		s.From.Format("02.01.06"),
-		s.To.Format("02.01.06"),
+		s.To.AddDate(0, 0, -1).Format("02.01.06"),
 	)
 }

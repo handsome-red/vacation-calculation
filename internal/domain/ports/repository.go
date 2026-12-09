@@ -73,8 +73,8 @@ type DepartmentRepository interface {
 
 type ShiftRepository interface {
 	ListByUser(ctx context.Context, userID user.UserID) ([]vacation.Shift, error)
-	ListByUserInRange(ctx context.Context, userID user.UserID, from, to time.Time) ([]vacation.Shift, error)
 	Save(ctx context.Context, userID user.UserID, shift vacation.Shift) error
+	CloseActiveMaternity(ctx context.Context, userID user.UserID, returnDate time.Time) error
 }
 
 type VacationRepository interface {

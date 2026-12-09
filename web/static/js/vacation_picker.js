@@ -438,6 +438,8 @@
 
         // Разблокирует кнопку vacation_form.js — после успешного расчёта распределения.
         if (state.periods.length === 0) btn.disabled = true;
+
+        syncCalendarToTable();
     }
 
     // Нерабочие праздничные дни в счёт отпуска не входят (ст. 120 ТК РФ).
@@ -522,7 +524,6 @@
 
     async function calcEndDateWithCalendar(startIso, chargeableDays) {
         if (!startIso || chargeableDays <= 0) return "";
-        // Подгружаем календарь на 2 года вперед на случай перехода через Новый год и праздники
         const approxEnd = `${Number(startIso.slice(0, 4)) + 1}-12-31`;
         await ensureYears(startIso, approxEnd);
 
@@ -535,9 +536,7 @@
                 left--;
             }
             if (left > 0) {
-                const d = new Date(`${cursor}T00:00:00`);
-                d.setDate(d.getDate() + 1);
-                cursor = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+                cursor = nextDayIso(cursor);
             }
         }
         return cursor;
@@ -555,49 +554,92 @@
         seniority: "Выслуга лет",
     };
 
-    // Состояние строк таблицы
     let tableRows = [{ base: 0, irregular: 0, seniority: 0, startDate: "", endDate: "", totalDays: 0, workYear: "" }];
+    let isSyncingFromTable = false;
+    let tableSyncSeq = 0;
 
-    // 1. Вызывается при изменении полей в таблице -> обновляет state.periods и календарь
-    async function applyTableToCalendar() {
-        const newPeriods = [];
+    async function calcEndDateWithCalendar(startIso, chargeableDays) {
+        if (!startIso || chargeableDays <= 0) return "";
 
-        for (const row of tableRows) {
-            const total = (row.base || 0) + (row.irregular || 0) + (row.seniority || 0);
-            row.totalDays = total;
+        // Подгружаем текущий и следующий год (с запасом на длинный отпуск и праздники)
+        const startYear = Number(startIso.slice(0, 4));
+        await ensureYears(startIso, `${startYear + 1}-12-31`);
 
-            if (!row.startDate || total <= 0) {
-                row.endDate = "";
-                continue;
+        let cursor = startIso;
+        let left = chargeableDays;
+        let guard = 0; // защита от бесконечного цикла, если вдруг календарь пуст
+
+        while (left > 0 && guard < 1000) {
+            guard++;
+            const dayInfo = state.dayByDate.get(cursor);
+            // Праздничные дни не уменьшают остаток отпускных дней (не тратят квоту)
+            if (!dayInfo?.isHoliday) {
+                left--;
             }
-
-            let cursor = row.startDate;
-            for (const kind of ["base", "irregular", "seniority"]) {
-                const days = row[kind] || 0;
-                if (days <= 0) continue;
-
-                const to = await calcEndDateWithCalendar(cursor, days);
-                newPeriods.push({
-                    from: cursor,
-                    to,
-                    kind,
-                    kindLabel: KIND_LABELS[kind],
-                });
-                cursor = nextDayIso(to);
+            if (left > 0) {
+                cursor = nextDayIso(cursor);
             }
-
-            row.endDate = newPeriods.at(-1)?.to || "";
         }
-
-        state.periods = newPeriods;
-        state.pendingStart = null;
-        state.limit = null;
-        render(); // перерисует календарь и #selected-periods
-        notifyPeriodsChanged(); // отправит на /preview, который вернет рабочий год
+        return cursor;
     }
 
-    // 2. Вызывается при клике в календаре (внутри renderPeriods) -> обновляет таблицу
+    async function applyTableToCalendar() {
+        const seq = ++tableSyncSeq;
+        isSyncingFromTable = true;
+        try {
+            const newPeriods = [];
+
+            for (const row of tableRows) {
+                const total = (row.base || 0) + (row.irregular || 0) + (row.seniority || 0);
+                row.totalDays = total;
+
+                if (!row.startDate || total <= 0) {
+                    row.endDate = "";
+                    continue;
+                }
+
+                let cursor = row.startDate;
+                for (const kind of ["base", "irregular", "seniority"]) {
+                    const days = row[kind] || 0;
+                    if (days <= 0) continue;
+
+                    const to = await calcEndDateWithCalendar(cursor, days);
+                    if (seq !== tableSyncSeq) return; // устаревший ввод игнорируем
+
+                    newPeriods.push({
+                        from: cursor,
+                        to,
+                        kind,
+                        kindLabel: KIND_LABELS[kind],
+                    });
+                    cursor = nextDayIso(to);
+                }
+
+                row.endDate = newPeriods.at(-1)?.to || "";
+            }
+
+            const trs = document.querySelectorAll("#vacation-table-editor tbody tr");
+            tableRows.forEach((row, i) => {
+                if (!trs[i]) return;
+                trs[i].querySelector('[data-col="endDate"]').textContent = row.endDate ? formatDate(row.endDate) : "—";
+                trs[i].querySelector('[data-col="totalDays"]').textContent = row.totalDays;
+            });
+
+            state.periods = newPeriods;
+            state.pendingStart = null;
+            state.limit = null;
+            render();
+            notifyPeriodsChanged();
+        } finally {
+            if (seq === tableSyncSeq) {
+                isSyncingFromTable = false;
+            }
+        }
+    }
+
     function syncCalendarToTable() {
+        if (isSyncingFromTable) return;
+
         if (state.periods.length === 0) {
             tableRows = [{ base: 0, irregular: 0, seniority: 0, startDate: "", endDate: "", totalDays: 0, workYear: "" }];
             renderInputTable();
@@ -611,7 +653,6 @@
             const days = countChargeableDays(p.from, p.to);
             const last = rows.at(-1);
 
-            // Склеиваем смежные периоды в одну строку таблицы
             if (last && nextDayIso(last.endDate) === p.from && ["base", "irregular", "seniority"].includes(p.kind)) {
                 last[p.kind] = (last[p.kind] || 0) + days;
                 last.endDate = p.to;
@@ -627,4 +668,76 @@
         renderInputTable();
     }
 
+    function renderInputTable() {
+        const box = document.getElementById("vacation-table-editor");
+        if (!box) return;
+
+        box.innerHTML = `
+            <table class="allocation-table" style="width: 100%; margin-bottom: 8px;">
+                <thead>
+                    <tr>
+                        <th>Базовый</th>
+                        <th>Ненормированный</th>
+                        <th>Выслуга лет</th>
+                        <th>Дата начала</th>
+                        <th>Дата окончания</th>
+                        <th>Дней</th>
+                        <th>Рабочий год</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+            <button type="button" class="btn" id="add-table-row-btn">+ Добавить строку</button>
+        `;
+
+        const tbody = box.querySelector("tbody");
+
+        tableRows.forEach((row, idx) => {
+            const tr = document.createElement("tr");
+            tr.dataset.index = idx;
+            tr.innerHTML = `
+                <td><input type="number" min="0" data-field="base" value="${row.base || ""}" style="width: 70px;"></td>
+                <td><input type="number" min="0" data-field="irregular" value="${row.irregular || ""}" style="width: 70px;"></td>
+                <td><input type="number" min="0" data-field="seniority" value="${row.seniority || ""}" style="width: 70px;"></td>
+                <td><input type="date" data-field="startDate" value="${row.startDate || ""}"></td>
+                <td data-col="endDate">${row.endDate ? formatDate(row.endDate) : "—"}</td>
+                <td data-col="totalDays">${row.totalDays || 0}</td>
+                <td data-col="workYear">${row.workYear || "—"}</td>
+                <td><button type="button" class="remove-row-btn" title="Удалить">✕</button></td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        tbody.addEventListener("input", (e) => {
+            const tr = e.target.closest("tr");
+            if (!tr) return;
+            const idx = Number(tr.dataset.index);
+            const field = e.target.dataset.field;
+
+            tableRows[idx][field] = field === "startDate"
+                ? e.target.value
+                : Math.max(0, parseInt(e.target.value, 10) || 0);
+
+            applyTableToCalendar();
+        });
+
+        tbody.addEventListener("click", (e) => {
+            if (!e.target.classList.contains("remove-row-btn")) return;
+            const idx = Number(e.target.closest("tr").dataset.index);
+            tableRows.splice(idx, 1);
+            if (tableRows.length === 0) {
+                tableRows.push({ base: 0, irregular: 0, seniority: 0, startDate: "", endDate: "", totalDays: 0, workYear: "" });
+            }
+            renderInputTable();
+            applyTableToCalendar();
+        });
+
+        box.querySelector("#add-table-row-btn").addEventListener("click", () => {
+            tableRows.push({ base: 0, irregular: 0, seniority: 0, startDate: "", endDate: "", totalDays: 0, workYear: "" });
+            renderInputTable();
+        });
+    }
+
+    renderInputTable();
 })();

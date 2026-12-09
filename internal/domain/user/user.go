@@ -283,7 +283,7 @@ type Profile struct {
 	District        District
 	WorkdayDuration WorkdayDuration
 	Email           Email
-	IsInvalid       bool
+	InMarernity       bool
 }
 
 // UpdateProfile заменяет данные сотрудника. Пароль, статус и права не меняются.
@@ -305,7 +305,7 @@ func (u *User) UpdateProfile(p Profile) error {
 	u.district = p.District
 	u.workdayDuration = p.WorkdayDuration
 	u.email = p.Email
-	u.isInvalid = p.IsInvalid
+	u.isInvalid = p.InMarernity
 	u.updatedAt = time.Now().UTC()
 	return nil
 }

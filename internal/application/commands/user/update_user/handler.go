@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 	"unicode/utf8"
 
+	"github.com/handsome-red/vacation-calculation/internal/application/leavecalc"
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
 	"github.com/handsome-red/vacation-calculation/internal/domain/user"
+	"github.com/handsome-red/vacation-calculation/internal/domain/vacation"
+	"github.com/handsome-red/vacation-calculation/internal/domain/date"
 )
 
 type Handler struct {
@@ -17,6 +21,8 @@ type Handler struct {
 	vacationRepo   ports.VacationRepository
 	openingRepo    ports.OpeningUsageRepository
 	workYearRepo   ports.WorkYearRepository
+	shiftRepo 		ports.ShiftRepository
+	leave     *leavecalc.Service
 	hasher         ports.PasswordHasher
 }
 
@@ -27,6 +33,8 @@ func NewHandler(
 	vacationRepo ports.VacationRepository,
 	openingRepo ports.OpeningUsageRepository,
 	workYearRepo ports.WorkYearRepository,
+	shiftRepo 		ports.ShiftRepository,
+	leave     *leavecalc.Service,
 	hasher ports.PasswordHasher,
 ) *Handler {
 	return &Handler{
@@ -37,6 +45,8 @@ func NewHandler(
 		openingRepo:    openingRepo,
 		workYearRepo:   workYearRepo,
 		hasher:         hasher,
+		shiftRepo:      shiftRepo,
+		leave:          leave,
 	}
 }
 
@@ -159,7 +169,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) error {
 		District:        district,
 		WorkdayDuration: workday,
 		Email:           email,
-		IsInvalid:       cmd.IsInvalid,
+		InMarernity:     cmd.InMaternity,
 	})
 	switch {
 	case errors.Is(err, user.ErrNameRequired):
@@ -187,6 +197,55 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) error {
 
 	if err := h.userRepo.Save(ctx, u); err != nil {
 		return fmt.Errorf("save user: %w", err)
+	}
+
+	today := vacation.DateOf(time.Now().UTC()).Time()
+	shifts, err := h.shiftRepo.ListByUser(ctx, u.ID())
+	if err != nil {
+		return fmt.Errorf("list shifts: %w", err)
+	}
+	wasInMaternity := false
+	for _, s := range shifts {
+		if s.Kind == vacation.ShiftKindParentalLeave && (s.To.IsZero() || !s.To.Before(today)) {
+			wasInMaternity = true
+			break
+		}
+	}
+
+	// Если состояние декрета изменилось — применяем через WithRebind
+	if wasInMaternity != cmd.InMaternity {
+		mDate, err := date.ParseDate(cmd.MaternityDate)
+		if err != nil {
+			return invalid("укажите корректную дату начала или окончания декрета")
+		}
+
+		if !wasInMaternity && cmd.InMaternity {
+			// Включение декрета (открытый период To = zero)
+			newShift := vacation.Shift{
+				Kind: vacation.ShiftKindParentalLeave,
+				From: mDate.Time(),
+			}
+			err := h.leave.WithRebind(ctx, u.ID(), []vacation.Shift{newShift}, func() error {
+				return h.shiftRepo.Save(ctx, u.ID(), newShift)
+			})
+			if err != nil {
+				if errors.Is(err, leavecalc.ErrShiftOverlap) || errors.Is(err, leavecalc.ErrRebind) {
+					return invalid(err.Error())
+				}
+				return fmt.Errorf("start maternity: %w", err)
+			}
+		} else {
+			// Выключение декрета (закрытие активного периода днём перед выходом)
+			err := h.leave.WithRebind(ctx, u.ID(), nil, func() error {
+				return h.shiftRepo.CloseActiveMaternity(ctx, u.ID(), mDate.Time())
+			})
+			if err != nil {
+				if errors.Is(err, leavecalc.ErrRebind) {
+					return invalid(err.Error())
+				}
+				return fmt.Errorf("close maternity: %w", err)
+			}
+		}
 	}
 	return nil
 }
