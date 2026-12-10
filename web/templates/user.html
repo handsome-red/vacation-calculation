@@ -91,7 +91,65 @@
                 </table>
             </section>
 
-            <section id="tab-workyear" class="card tab-panel" hidden data-user-id="{{.UserID}}">
+            <section class="card card--balance">
+                <table>
+                    <tbody>
+                        <tr>
+                            <th>Сотрудник</th>
+                            <td>{{.Initials}}</td>
+                        </tr>
+                        {{if .Current.Range}}
+                        <tr>
+                            <th>Рабочий год</th>
+                            <td>{{.Current.Range}}</td>
+                        </tr>
+                        <tr>
+                            <th>Положено за год</th>
+                            <td>{{.Current.Total}} дн.</td>
+                        </tr>
+                        <tr>
+                            <th>Доступно всего</th>
+                            <td>{{.Current.Available}} дн.</td>
+                        </tr>
+                        <tr>
+                            <th>Заработано на {{.Current.Today}}</th>
+                            <td>{{printf "%.1f" .Current.Earned}} дн.</td>
+                        </tr>
+                        <tr>
+                            <th>Списано из квоты этого года</th>
+                            <td>{{ .Current.Used }} дн.</td>
+                        </tr>
+                        <tr>
+                            <th>Остаток</th>
+                            <td>{{ printf "%.1f" .Current.Remaining }} дн.</td>
+                        </tr>
+                        <tr>
+                            <th>Не использовано за прошлые годы</th>
+                            <td>{{ .Current.Carryover }} дн.</td>
+                        </tr>
+                        {{else}}
+                        <tr>
+                            <th>Рабочий год</th>
+                            <td class="muted">Нет активного рабочего года</td>
+                        </tr>
+                        {{end}}
+                        <tr>
+                            <th>Предупреждения</th>
+                            <td>
+                                {{if .Warnings}}
+                                <ul class="warning-list">
+                                    {{range .Warnings}}<li>{{.}}</li>{{end}}
+                                </ul>
+                                {{else}}нет{{end}}
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
+        </div>
+    </div>
+
+    <section id="tab-workyear" class="card tab-panel" hidden data-user-id="{{.UserID}}">
                 <div class="card-header">
                     <h2>Рабочие года</h2>
                     {{if .CanManage}}
@@ -154,65 +212,7 @@
                 </div>
             </section>
 
-            <section class="card card--balance">
-                <table>
-                    <tbody>
-                        <tr>
-                            <th>Сотрудник</th>
-                            <td>{{.Initials}}</td>
-                        </tr>
-                        {{if .Current.Range}}
-                        <tr>
-                            <th>Рабочий год</th>
-                            <td>{{.Current.Range}}</td>
-                        </tr>
-                        <tr>
-                            <th>Положено за год</th>
-                            <td>{{.Current.Total}} дн.</td>
-                        </tr>
-                        <tr>
-                            <th>Доступно всего</th>
-                            <td>{{.Current.Available}} дн.</td>
-                        </tr>
-                        <tr>
-                            <th>Заработано на {{.Current.Today}}</th>
-                            <td>{{printf "%.1f" .Current.Earned}} дн.</td>
-                        </tr>
-                        <tr>
-                            <th>Списано из квоты этого года</th>
-                            <td>{{ .Current.Used }} дн.</td>
-                        </tr>
-                        <tr>
-                            <th>Остаток</th>
-                            <td>{{ printf "%.1f" .Current.Remaining }} дн.</td>
-                        </tr>
-                        <tr>
-                            <th>Не использовано за прошлые годы</th>
-                            <td>{{ .Current.Carryover }} дн.</td>
-                        </tr>
-                        {{else}}
-                        <tr>
-                            <th>Рабочий год</th>
-                            <td class="muted">Нет активного рабочего года</td>
-                        </tr>
-                        {{end}}
-                        <tr>
-                            <th>Предупреждения</th>
-                            <td>
-                                {{if .Warnings}}
-                                <ul class="warning-list">
-                                    {{range .Warnings}}<li>{{.}}</li>{{end}}
-                                </ul>
-                                {{else}}нет{{end}}
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </section>
-        </div>
-    </div>
-
-    <section id="tab-vacations" class="card tab-panel" hidden data-user-id="{{.UserID}}">
+                <section id="tab-vacations" class="card tab-panel" hidden data-user-id="{{.UserID}}">
         <div class="card-header">
             <h2>Отпуска сотрудника</h2>
             <a class="btn" href="/vacations/api/v1/users/{{.UserID}}/vacations/new">Оформить отпуск</a>
