@@ -1,258 +1,533 @@
-// Команда import-employees создаёт или обновляет сотрудников из JSON-файла и задаёт
-// дни, использованные до начала учёта. Повторный запуск безопасен. База — DB_PATH.
-// Пустой password: новому сотруднику генерируется случайный, у существующего не меняется.
-// clearShifts: true удаляет все сдвиги сотрудника.
-//
-//	import-employees -in employees.json -out report.txt
 package main
 
 import (
-	"context"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/json"
-	"errors"
+	"bytes"
+	"database/sql"
+	"encoding/csv"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/handsome-red/vacation-calculation/internal/application/commands/user/register_user"
-	"github.com/handsome-red/vacation-calculation/internal/application/leavecalc"
-	"github.com/handsome-red/vacation-calculation/internal/config"
-	"github.com/handsome-red/vacation-calculation/internal/domain/date"
-	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
-	"github.com/handsome-red/vacation-calculation/internal/domain/user"
-	"github.com/handsome-red/vacation-calculation/internal/domain/vacation"
-	"github.com/handsome-red/vacation-calculation/internal/infrastructure/hasher"
-	"github.com/handsome-red/vacation-calculation/internal/infrastructure/persistence/sqlite"
-	"github.com/jmoiron/sqlx"
+	"github.com/google/uuid"
+	_ "modernc.org/sqlite"
 )
 
-type openingJSON struct {
-	WorkYearStart string `json:"workYearStart"`
-	Base          int    `json:"base"`
-	Irregular     int    `json:"irregular"`
-	Seniority     int    `json:"seniority"`
-}
+const (
+	StatusApproved         = "APPROVED"
+	ShiftKindParentalLeave = "parental_leave"
+)
 
-type employeeJSON struct {
-	LastName        string        `json:"lastName"`
-	FirstName       string        `json:"firstName"`
-	MiddleName      string        `json:"middleName"`
-	Email           string        `json:"email"`
-	BirthDate       string        `json:"birthDate"`
-	Position        string        `json:"position"`
-	HiredAt         string        `json:"hiredAt"`
-	Experience      int           `json:"experience"`
-	District        string        `json:"district"`
-	Department      string        `json:"department"`
-	WorkdayDuration int           `json:"workdayDuration"`
-	Opening         []openingJSON `json:"opening"`
-	Password        string        `json:"password"`
-	ClearShifts     bool          `json:"clearShifts"`
-}
+type csvRow map[string]string
 
-type noopLogger struct{}
-
-func (noopLogger) Debug(context.Context, string, ...any) {}
-func (noopLogger) Info(context.Context, string, ...any)  {}
-func (noopLogger) Warn(context.Context, string, ...any)  {}
-func (noopLogger) Error(context.Context, string, ...any) {}
-
-type importer struct {
-	db          *sqlx.DB
-	users       ports.UserRepository
-	hasher      ports.PasswordHasher
-	vacations   ports.VacationRepository
-	departments ports.DepartmentRepository
-	districts   ports.DistrictRepository
-	opening     ports.OpeningUsageRepository
-	register    *register_user.Handler
-	leave       *leavecalc.Service
-	report      io.Writer
+type rawOrder struct {
+	vnut    string
+	dataNP  string
+	dataKP  string
+	vidOtp  string
+	dataN   string
+	dataK   string
+	dnVS    int
+	dnVSDop int
+	dnK1    int
+	iskl    string
+	vcod    string
+	lineNum int
 }
 
 func main() {
-	in := flag.String("in", "", "JSON-файл с сотрудниками")
-	out := flag.String("out", "", "файл отчёта: паролей новых сотрудников и остатков")
+	dbPath := flag.String("db", "data/vacations.db", "Путь к SQLite базе данных")
+	lichPath := flag.String("lich", "/mnt/share/lich_export.csv", "Путь к lich_export.csv")
+	otpPath := flag.String("otp", "/mnt/share/otp_export.csv", "Путь к otp_export.csv")
+	cleanDB := flag.Bool("clean", false, "Очистить таблицы vacations, shifts и work_years перед импортом")
+	dryRun := flag.Bool("dry-run", false, "Тестовый запуск без сохранения изменений в БД")
 	flag.Parse()
-	if *in == "" || *out == "" {
-		log.Fatal("укажите -in и -out")
-	}
 
-	raw, err := os.ReadFile(*in)
+	db, err := sql.Open("sqlite", *dbPath)
 	if err != nil {
-		log.Fatal(err)
-	}
-	var employees []employeeJSON
-	if err := json.Unmarshal(raw, &employees); err != nil {
-		log.Fatalf("разбор %s: %v", *in, err)
-	}
-
-	cfg, err := config.LoadConfig()
-	if err != nil {
-		log.Fatal(err)
-	}
-	ctx := context.Background()
-	db, err := sqlite.NewDB(ctx, sqlite.Config{Path: cfg.DatabasePath}, noopLogger{})
-	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("Ошибка открытия БД: %v", err)
 	}
 	defer db.Close()
 
-	report, err := os.OpenFile(*out, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		log.Fatal(err)
+	if _, err := db.Exec("PRAGMA foreign_keys = ON;"); err != nil {
+		log.Fatalf("Ошибка PRAGMA foreign_keys: %v", err)
 	}
-	defer report.Close()
 
-	users := sqlite.NewUserRepository(db)
-	vacations := sqlite.NewVacationRepository(db)
-	opening := sqlite.NewOpeningUsageRepository(db)
-	districts := sqlite.NewDistrictRepository(db)
-	passwordHasher := hasher.NewBcryptHasher(10)
-	imp := &importer{
-		db:          db,
-		hasher:      passwordHasher,
-		users:       users,
-		vacations:   vacations,
-		departments: sqlite.NewDepartmentRepository(db),
-		districts:   districts,
-		opening:     opening,
-		register:    register_user.NewHandler(users, districts, passwordHasher, noopLogger{}),
-		leave:       leavecalc.NewService(users, vacations, sqlite.NewShiftRepository(db), sqlite.NewCalendarDayRepository(db), opening, sqlite.NewWorkYearRepository(db), vacation.NewWorkYearCalculator()),
-		report:      report,
+	fioToUserID, err := loadUsers(db)
+	if err != nil {
+		log.Fatalf("Ошибка загрузки users: %v", err)
 	}
-	for _, e := range employees {
-		if err := imp.run(ctx, e); err != nil {
-			log.Fatalf("%s %s: %v", e.LastName, e.FirstName, err)
+	log.Printf("Загружено пользователей из БД: %d", len(fioToUserID))
+
+	vnutToUserID, warnings, err := mapEmployees(*lichPath, fioToUserID)
+	if err != nil {
+		log.Fatalf("Ошибка чтения %s: %v", *lichPath, err)
+	}
+	log.Printf("Сопоставлено карточек сотрудников (VNUT_N -> user_id): %d", len(vnutToUserID))
+
+	orders, err := readOrders(*otpPath)
+	if err != nil {
+		log.Fatalf("Ошибка чтения %s: %v", *otpPath, err)
+	}
+	log.Printf("Прочитано строк приказов из CSV: %d", len(orders))
+
+	tx, err := db.Begin()
+	if err != nil {
+		log.Fatalf("Ошибка старта транзакции: %v", err)
+	}
+	defer func() {
+		if *dryRun {
+			_ = tx.Rollback()
 		}
+	}()
+
+	if err := seedHolidays(tx, 2005, 2027); err != nil {
+		_ = tx.Rollback()
+		log.Fatalf("Ошибка заполнения календаря праздников: %v", err)
+	}
+
+	holidays, err := loadHolidaysTx(tx)
+	if err != nil {
+		_ = tx.Rollback()
+		log.Fatalf("Ошибка чтения праздников из БД: %v", err)
+	}
+	log.Printf("Активных праздничных дней в календаре: %d", len(holidays))
+
+	if *cleanDB {
+		tables := []string{"vacation_transfers", "vacation_reminders", "vacations", "shifts", "work_years"}
+		for _, tbl := range tables {
+			if _, err := tx.Exec("DELETE FROM " + tbl); err != nil {
+				_ = tx.Rollback()
+				log.Fatalf("Ошибка очистки таблицы %s: %v", tbl, err)
+			}
+		}
+		log.Println("Таблицы отпусков, декретов и рабочих годов очищены (work_years будет пересчитан сервером).")
+	}
+
+	var (
+		addedShifts    int
+		addedVacations int
+		skippedDup     int
+	)
+
+	for _, ord := range orders {
+		if strings.EqualFold(ord.iskl, "T") {
+			continue
+		}
+
+		userID, ok := vnutToUserID[ord.vnut]
+		if !ok {
+			warnings = append(warnings, fmt.Sprintf("[OTP строка %d] VNUT_N=%s не сопоставлен с users в БД", ord.lineNum, ord.vnut))
+			continue
+		}
+
+		vidLower := strings.ToLower(ord.vidOtp)
+
+		// ВЕТКА А: Декреты -> shifts
+		if strings.Contains(vidLower, "по ух.за реб") || strings.Contains(vidLower, "по берем") {
+			if ord.dataN == "" {
+				warnings = append(warnings, fmt.Sprintf("[OTP строка %d] Пропущен декрет (VNUT_N=%s): нет DATA_N", ord.lineNum, ord.vnut))
+				continue
+			}
+			if ord.dataK != "" && ord.dataN > ord.dataK {
+				warnings = append(warnings, fmt.Sprintf("[OTP строка %d] Пропущен декрет (VNUT_N=%s): DATA_N (%s) > DATA_K (%s)", ord.lineNum, ord.vnut, ord.dataN, ord.dataK))
+				continue
+			}
+
+			var exists int
+			_ = tx.QueryRow(`SELECT COUNT(1) FROM shifts WHERE user_id = ? AND kind = ? AND date_from = ?`,
+				userID, ShiftKindParentalLeave, ord.dataN).Scan(&exists)
+			if exists > 0 {
+				skippedDup++
+				continue
+			}
+
+			var dateTo sql.NullString
+			if ord.dataK != "" {
+				dateTo = sql.NullString{String: ord.dataK, Valid: true}
+			}
+
+			if _, err := tx.Exec(`INSERT INTO shifts (user_id, kind, date_from, date_to) VALUES (?, ?, ?, ?)`,
+				userID, ShiftKindParentalLeave, ord.dataN, dateTo); err != nil {
+				_ = tx.Rollback()
+				log.Fatalf("Ошибка вставки в shifts (строка %d): %v", ord.lineNum, err)
+			}
+			addedShifts++
+			continue
+		}
+
+		// ВЕТКА Б: Отпуска -> vacations
+		if ord.dataN == "" || ord.dataK == "" {
+			continue
+		}
+
+		if ord.dataN > ord.dataK {
+			warnings = append(warnings, fmt.Sprintf("[OTP строка %d] Пропущен отпуск (VNUT_N=%s): DATA_N (%s) > DATA_K (%s)", ord.lineNum, ord.vnut, ord.dataN, ord.dataK))
+			continue
+		}
+
+		// Гарантируем ненулевой рабочий период [wyStart, wyEnd]
+		wyStart := ord.dataNP
+		if wyStart == "" {
+			wyStart = ord.dataN
+		}
+		wyEnd := ord.dataKP
+		if wyEnd == "" || wyEnd < wyStart {
+			if tStart, err := time.Parse("2006-01-02", wyStart); err == nil {
+				wyEnd = tStart.AddDate(1, 0, -1).Format("2006-01-02")
+			} else {
+				wyEnd = ord.dataK
+			}
+		}
+
+		if strings.Contains(vidLower, "без сохр") || strings.Contains(vidLower, "за свой") {
+			inserted, dup, err := insertVacationRow(tx, userID, ord.dataN, ord.dataK, "unpaid", wyStart, wyEnd)
+			if err != nil {
+				_ = tx.Rollback()
+				log.Fatalf("Ошибка вставки unpaid (строка %d): %v", ord.lineNum, err)
+			}
+			addedVacations += inserted
+			skippedDup += dup
+			continue
+		}
+
+		type part struct {
+			kind string
+			days int
+		}
+		var parts []part
+		if ord.dnVS > 0 {
+			parts = append(parts, part{"base", ord.dnVS})
+		}
+		if ord.dnVSDop > 0 {
+			parts = append(parts, part{"irregular", ord.dnVSDop})
+		}
+		if ord.dnK1 > 0 {
+			parts = append(parts, part{"seniority", ord.dnK1})
+		}
+
+		if len(parts) <= 1 {
+			kind := "base"
+			if len(parts) == 1 {
+				kind = parts[0].kind
+			}
+			inserted, dup, err := insertVacationRow(tx, userID, ord.dataN, ord.dataK, kind, wyStart, wyEnd)
+			if err != nil {
+				_ = tx.Rollback()
+				log.Fatalf("Ошибка вставки vacation (строка %d): %v", ord.lineNum, err)
+			}
+			addedVacations += inserted
+			skippedDup += dup
+			continue
+		}
+
+		// Собираем все непраздничные даты внутри [DATA_N, DATA_K]
+		orderStart, err1 := time.Parse("2006-01-02", ord.dataN)
+		orderEnd, err2 := time.Parse("2006-01-02", ord.dataK)
+		if err1 != nil || err2 != nil {
+			warnings = append(warnings, fmt.Sprintf("[OTP строка %d] Неверный формат дат: %q - %q", ord.lineNum, ord.dataN, ord.dataK))
+			continue
+		}
+
+		var validDays []time.Time
+		for d := orderStart; !d.After(orderEnd); d = d.AddDate(0, 0, 1) {
+			if !holidays[d.Format("2006-01-02")] {
+				validDays = append(validDays, d)
+			}
+		}
+
+		// Если в интервале меньше непраздничных дней, чем частей приказа — пишем единым отпуском основного типа
+		if len(validDays) < len(parts) {
+			inserted, dup, err := insertVacationRow(tx, userID, ord.dataN, ord.dataK, parts[0].kind, wyStart, wyEnd)
+			if err != nil {
+				_ = tx.Rollback()
+				log.Fatalf("Ошибка вставки vacation (строка %d): %v", ord.lineNum, err)
+			}
+			addedVacations += inserted
+			skippedDup += dup
+			continue
+		}
+
+		// Распределяем доступные дни по частям приказа строго внутри validDays
+		cursor := 0
+		for idx, p := range parts {
+			remParts := len(parts) - idx
+			remDays := len(validDays) - cursor
+
+			take := p.days
+			// Оставляем минимум по 1 дню для каждой следующей части приказа
+			if take > remDays-(remParts-1) {
+				take = remDays - (remParts - 1)
+			}
+			if idx == len(parts)-1 {
+				take = remDays // Последний кусок забирает всё до конца приказа
+			}
+
+			sStr := validDays[cursor].Format("2006-01-02")
+			eStr := validDays[cursor+take-1].Format("2006-01-02")
+			if idx == 0 {
+				sStr = ord.dataN
+			}
+			if idx == len(parts)-1 {
+				eStr = ord.dataK
+			}
+
+			inserted, dup, err := insertVacationRow(tx, userID, sStr, eStr, p.kind, wyStart, wyEnd)
+			if err != nil {
+				_ = tx.Rollback()
+				log.Fatalf("Ошибка вставки части отпуска (строка %d): %v", ord.lineNum, err)
+			}
+			addedVacations += inserted
+			skippedDup += dup
+
+			cursor += take
+		}
+	}
+
+	if !*dryRun {
+		if err := tx.Commit(); err != nil {
+			log.Fatalf("Ошибка COMMIT: %v", err)
+		}
+	}
+
+	fmt.Println("\n=== РЕЗУЛЬТАТ ИМПОРТА ===")
+	if *dryRun {
+		fmt.Println("РЕЖИМ DRY-RUN: Изменения в БД НЕ сохранены.")
+	}
+	fmt.Printf("Добавлено декретов (shifts):          %d\n", addedShifts)
+	fmt.Printf("Добавлено отпусков (vacations):       %d\n", addedVacations)
+	fmt.Printf("Пропущено дублей:                     %d\n", skippedDup)
+	fmt.Printf("Предупреждений:                       %d\n", len(warnings))
+
+	if len(warnings) > 0 {
+		_ = os.WriteFile("import_warnings.log", []byte(strings.Join(warnings, "\n")), 0644)
+		fmt.Println("Подробности сохранены в import_warnings.log")
 	}
 }
 
-func (i *importer) run(ctx context.Context, e employeeJSON) error {
-	u, err := i.find(ctx, e)
+func seedHolidays(tx *sql.Tx, startYear, endYear int) error {
+	lunarHolidays := map[string]string{
+		"2005-01-20": "Курбан-байрам", "2005-11-03": "Ураза-байрам",
+		"2006-01-10": "Курбан-байрам", "2006-10-23": "Ураза-байрам", "2006-12-31": "Курбан-байрам",
+		"2007-10-12": "Ураза-байрам", "2007-12-20": "Курбан-байрам",
+		"2008-09-30": "Ураза-байрам", "2008-12-08": "Курбан-байрам",
+		"2009-09-20": "Ураза-байрам", "2009-11-27": "Курбан-байрам",
+		"2010-09-09": "Ураза-байрам", "2010-11-16": "Курбан-байрам",
+		"2011-08-30": "Ураза-байрам", "2011-11-06": "Курбан-байрам",
+		"2012-08-19": "Ураза-байрам", "2012-10-25": "Курбан-байрам",
+		"2013-08-08": "Ураза-байрам", "2013-10-15": "Курбан-байрам",
+		"2014-07-28": "Ураза-байрам", "2014-10-04": "Курбан-байрам",
+		"2015-07-17": "Ураза-байрам", "2015-09-24": "Курбан-байрам",
+		"2016-07-05": "Ураза-байрам", "2016-09-12": "Курбан-байрам",
+		"2017-06-25": "Ураза-байрам", "2017-09-01": "Курбан-байрам",
+		"2018-06-15": "Ураза-байрам", "2018-08-21": "Курбан-байрам",
+		"2019-06-04": "Ураза-байрам", "2019-08-11": "Курбан-байрам",
+		"2020-05-24": "Ураза-байрам", "2020-07-31": "Курбан-байрам",
+		"2021-05-13": "Ураза-байрам", "2021-07-20": "Курбан-байрам",
+		"2022-05-02": "Ураза-байрам", "2022-07-09": "Курбан-байрам",
+		"2023-04-21": "Ураза-байрам", "2023-06-28": "Курбан-байрам",
+		"2024-04-10": "Ураза-байрам", "2024-06-16": "Курбан-байрам",
+		"2025-03-30": "Ураза-байрам", "2025-06-06": "Курбан-байрам",
+		"2026-03-20": "Ураза-байрам", "2026-05-27": "Курбан-байрам",
+		"2027-03-09": "Ураза-байрам", "2027-05-16": "Курбан-байрам",
+	}
+	for dt, name := range lunarHolidays {
+		if _, err := tx.Exec("INSERT INTO work_calendar_days (date, day_type, name) VALUES (?, 'holiday', ?) ON CONFLICT(date) DO UPDATE SET day_type = 'holiday', name = excluded.name", dt, name); err != nil {
+			return err
+		}
+	}
+	fixed := []struct {
+		md   string
+		name string
+	}{
+		{"01-01", "Новогодние каникулы"}, {"01-02", "Новогодние каникулы"},
+		{"01-03", "Новогодние каникулы"}, {"01-04", "Новогодние каникулы"},
+		{"01-05", "Новогодние каникулы"}, {"01-06", "Новогодние каникулы"},
+		{"01-07", "Рождество Христово"}, {"01-08", "Новогодние каникулы"},
+		{"02-23", "День защитника Отечества"}, {"03-08", "Международный женский день"},
+		{"05-01", "Праздник Весны и Труда"}, {"05-09", "День Победы"},
+		{"06-12", "День России"}, {"08-30", "День Республики Татарстан"},
+		{"11-04", "День народного единства"}, {"11-06", "День Конституции Республики Татарстан"},
+	}
+	for y := startYear; y <= endYear; y++ {
+		for _, f := range fixed {
+			dt := fmt.Sprintf("%04d-%s", y, f.md)
+			if _, err := tx.Exec("INSERT OR IGNORE INTO work_calendar_days (date, day_type, name) VALUES (?, 'holiday', ?)", dt, f.name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+func loadHolidaysTx(tx *sql.Tx) (map[string]bool, error) {
+	rows, err := tx.Query("SELECT date FROM work_calendar_days WHERE day_type = 'holiday'")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if u == nil {
-		if u, err = i.create(ctx, e); err != nil {
-			return err
+	defer rows.Close()
+	res := make(map[string]bool)
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
 		}
-	} else if err := i.update(ctx, u, e); err != nil {
-		return err
+		res[strings.TrimSpace(d)] = true
 	}
-
-	if e.ClearShifts {
-		if err := i.clearShifts(ctx, u.ID()); err != nil {
-			return err
-		}
+	return res, rows.Err()
+}
+func insertVacationRow(tx *sql.Tx, userID, startDate, endDate, kind, wyStart, wyEnd string) (int, int, error) {
+	var exists int
+	err := tx.QueryRow("SELECT COUNT(1) FROM vacations WHERE user_id = ? AND start_date = ? AND end_date = ? AND kind = ?",
+		userID, startDate, endDate, kind).Scan(&exists)
+	if err != nil {
+		return 0, 0, err
 	}
-
-	usages := make([]vacation.OpeningUsage, 0, len(e.Opening))
-	for _, o := range e.Opening {
-		start, err := date.ParseDate(o.WorkYearStart)
-		if err != nil {
-			return fmt.Errorf("рабочий год %q: %w", o.WorkYearStart, err)
+	if exists > 0 {
+		return 0, 1, nil
+	}
+	_, err = tx.Exec("INSERT INTO vacations (id, user_id, start_date, end_date, kind, work_year_start, work_year_end, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		uuid.NewString(), userID, startDate, endDate, kind, wyStart, wyEnd, StatusApproved)
+	if err != nil {
+		return 0, 0, err
+	}
+	return 1, 0, nil
+}
+func loadUsers(db *sql.DB) (map[string]string, error) {
+	rows, err := db.Query("SELECT id, last_name, first_name, middle_name FROM users")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	res := make(map[string]string)
+	for rows.Next() {
+		var id, ln, fn, mn string
+		if err := rows.Scan(&id, &ln, &fn, &mn); err != nil {
+			return nil, err
 		}
-		usages = append(usages, vacation.OpeningUsage{
-			WorkYearStart: start,
-			Days:          vacation.OpeningDays{Base: o.Base, Irregular: o.Irregular, Seniority: o.Seniority},
+		res[normFIO(ln, fn, mn)] = id
+	}
+	return res, rows.Err()
+}
+func normFIO(last, first, middle string) string {
+	clean := func(s string) string {
+		s = strings.ToLower(strings.TrimSpace(s))
+		return strings.ReplaceAll(s, "ё", "е")
+	}
+	return strings.TrimSpace(clean(last) + " " + clean(first) + " " + clean(middle))
+}
+func mapEmployees(path string, fioToUserID map[string]string) (map[string]string, []string, error) {
+	rows, err := parseCSV(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	res := make(map[string]string)
+	var warnings []string
+	for i, r := range rows {
+		vnut := r["VNUT_N"]
+		if vnut == "" {
+			continue
+		}
+		fio := normFIO(r["FAM"], r["IM"], r["OTCH"])
+		uid, ok := fioToUserID[fio]
+		if !ok {
+			if r["DAT_UVOL"] != "" {
+				continue
+			}
+			warnings = append(warnings, fmt.Sprintf("[LICH строка %d] Действующий сотрудник %q (VNUT_N=%s) не найден в таблице users БД", i+2, fio, vnut))
+			continue
+		}
+		res[vnut] = uid
+	}
+	return res, warnings, nil
+}
+func readOrders(path string) ([]rawOrder, error) {
+	rows, err := parseCSV(path)
+	if err != nil {
+		return nil, err
+	}
+	var orders []rawOrder
+	for i, r := range rows {
+		orders = append(orders, rawOrder{
+			vnut:    r["VNUT_N"],
+			dataNP:  normDate(r["DATA_NP"]),
+			dataKP:  normDate(r["DATA_KP"]),
+			vidOtp:  r["VID_OTP"],
+			dataN:   normDate(r["DATA_N"]),
+			dataK:   firstNonEmpty(normDate(r["DATA_KF"]), normDate(r["DATA_K"])),
+			dnVS:    toInt(r["DN_VS"]),
+			dnVSDop: toInt(r["DN_VSDOLJ"]),
+			dnK1:    toInt(r["DN_VSDOP"]),
+			iskl:    r["ISKL"],
+			vcod:    r["VCOD"],
+			lineNum: i + 2,
 		})
 	}
-	if err := i.opening.Replace(ctx, u.ID(), usages); err != nil {
-		return err
-	}
-	return i.printBalances(ctx, u.ID())
+	return orders, nil
 }
-
-// find ищет сотрудника по e-mail, затем по точному совпадению ФИО.
-func (i *importer) find(ctx context.Context, e employeeJSON) (*user.User, error) {
-	if e.Email != "" {
-		email, err := user.NewEmail(e.Email)
+func parseCSV(path string) ([]csvRow, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	raw = bytes.ReplaceAll(raw, []byte{0}, []byte{})
+	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	reader := csv.NewReader(bytes.NewReader(raw))
+	reader.Comma = ';'
+	reader.LazyQuotes = true
+	reader.FieldsPerRecord = -1
+	headers, err := reader.Read()
+	if err != nil {
+		return nil, err
+	}
+	for i := range headers {
+		headers[i] = strings.TrimSpace(strings.TrimPrefix(headers[i], "\ufeff"))
+	}
+	var result []csvRow
+	for {
+		rec, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
 		if err != nil {
-			return nil, fmt.Errorf("e-mail %q: %w", e.Email, err)
-		}
-		u, err := i.users.FindByEmail(ctx, email)
-		if err == nil {
-			return u, nil
-		}
-		if !errors.Is(err, user.ErrUserNotFound) {
 			return nil, err
 		}
-	}
-	found, _, err := i.users.FindUsers(ctx, ports.Query{Page: 1, Size: 100000, Filters: ports.UserFilter{LastName: e.LastName}})
-	if err != nil {
-		return nil, err
-	}
-	var match *user.User
-	for _, u := range found {
-		if u.LastName() == e.LastName && u.FirstName() == e.FirstName && u.MiddleName() == e.MiddleName {
-			if match != nil {
-				return nil, errors.New("найдено несколько сотрудников с таким ФИО")
-			}
-			match = u
-		}
-	}
-	return match, nil
-}
-
-func (i *importer) create(ctx context.Context, e employeeJSON) (*user.User, error) {
-	if e.Email == "" {
-		return nil, errors.New("для нового сотрудника нужен e-mail")
-	}
-	password := e.Password
-	if password == "" {
-		buf := make([]byte, 12)
-		if _, err := rand.Read(buf); err != nil {
-			return nil, err
-		}
-		password = base64.RawURLEncoding.EncodeToString(buf)
-	}
-
-	created, err := i.register.Handle(ctx, register_user.Command{
-		Email: e.Email, Password: password, FirstName: e.FirstName, LastName: e.LastName, MiddleName: e.MiddleName,
-		DepartmentCode: e.Department, DistrictCode: e.District, BirthDate: e.BirthDate, Position: e.Position,
-		Experience: e.Experience, HiredAt: e.HiredAt, WorkdayDuration: e.WorkdayDuration,
-	})
-	if err != nil {
-		return nil, err
-	}
-	id, err := user.ParseUserID(created.UserID)
-	if err != nil {
-		return nil, err
-	}
-	fmt.Fprintf(i.report, "СОЗДАН %s %s %s | %s | пароль: %s\n", e.LastName, e.FirstName, e.MiddleName, e.Email, password)
-	return i.users.FindByID(ctx, id)
-}
-
-// update обновляет найденного сотрудника; пароль и права не меняются. Дату приёма
-// нельзя сменить при действующих отпусках: они привязаны к началу рабочего года.
-func (i *importer) update(ctx context.Context, u *user.User, e employeeJSON) error {
-	hired, err := user.NewHiredDate(e.HiredAt)
-	if err != nil {
-		return err
-	}
-	if !hired.Time().Equal(u.HiredAt().Time()) {
-		vacations, err := i.vacations.FindByUserID(ctx, u.ID())
-		if err != nil {
-			return err
-		}
-		for _, v := range vacations {
-			if v.Status().IsActive() {
-				return fmt.Errorf("дата приёма меняется с %s на %s, но есть действующий отпуск %s: отмените его или исправьте данные",
-					u.HiredAt(), hired, v.StartDate().Time().Format("02.01.2006"))
+		row := make(csvRow, len(headers))
+		for i, h := range headers {
+			if i < len(rec) {
+				row[h] = strings.TrimSpace(rec[i])
 			}
 		}
+		result = append(result, row)
 	}
-	birth, err := user.NewBirthDate(e.BirthDate)
+	return result, nil
+}
+func normDate(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if _, err := time.Parse("2006-01-02", s); err == nil {
+		return s
+	}
+	if t, err := time.Parse("02.01.2006", s); err == nil {
+		return t.Format("2006-01-02")
+	}
+	return ""
+}
+func toInt(s string) int {
+	s = strings.ReplaceAll(strings.TrimSpace(s), ",", ".")
+	if s == "" {
+		return 0
+	}
+	f, err := strconv.ParseFloat(s, 64)
 	if err != nil {
-		return err
+		return 0
 	}
+<<<<<<< HEAD
 	position, err := user.NewPosition(e.Position)
 	if err != nil {
 		return err
@@ -304,46 +579,9 @@ func (i *importer) update(ctx context.Context, u *user.User, e employeeJSON) err
 	}
 	fmt.Fprintf(i.report, "ОБНОВЛЁН %s %s %s | %s | %s, права без изменений\n", e.LastName, e.FirstName, e.MiddleName, email.Value(), passwordNote)
 	return i.users.Save(ctx, u)
+=======
+	return int(f)
+>>>>>>> 3428928 (add tests)
 }
 
-// clearShifts удаляет сдвиги сотрудника и записывает удалённые в отчёт.
-func (i *importer) clearShifts(ctx context.Context, id user.UserID) error {
-	var rows []struct {
-		Kind string `db:"kind"`
-		From string `db:"date_from"`
-		To   string `db:"date_to"`
-	}
-	if err := i.db.SelectContext(ctx, &rows, `SELECT kind, date_from, date_to FROM shifts WHERE user_id = ?`, id.String()); err != nil {
-		return err
-	}
-	for _, r := range rows {
-		fmt.Fprintf(i.report, "  удалён сдвиг %s %s — %s\n", r.Kind, r.From, r.To)
-	}
-	_, err := i.db.ExecContext(ctx, `DELETE FROM shifts WHERE user_id = ?`, id.String())
-	return err
-}
-
-// printBalances выводит полные остатки по рабочим годам — для сверки с исходной таблицей.
-func (i *importer) printBalances(ctx context.Context, id user.UserID) error {
-	u, err := i.users.FindByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	today := vacation.DateOf(time.Now())
-	snap, err := i.leave.Load(ctx, u, today, "")
-	if err != nil {
-		return err
-	}
-	balances, err := snap.Balances(today, false)
-	if err != nil {
-		return err
-	}
-	var b strings.Builder
-	for _, y := range balances {
-		fmt.Fprintf(&b, "  %s–%s: основной %d, ненорм. %d, выслуга %d\n",
-			y.Year.From.Format("02.01.2006"), y.Year.To.AddDate(0, 0, -1).Format("02.01.2006"),
-			y.Remaining[vacation.KindBase], y.Remaining[vacation.KindIrregular], y.Remaining[vacation.KindSeniority])
-	}
-	_, err = fmt.Fprint(i.report, b.String())
-	return err
-}
+func firstNonEmpty(a, b string) string { if a != "" { return a }; return b }
