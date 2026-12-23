@@ -75,9 +75,40 @@
                 <input type="number" name="workday_duration" value="{{$form.WorkdayDuration}}" min="1" max="8" step="1" required>
             </label></p>
 
-        <p><label>Инвалид<br>
-                <input type="checkbox" name="is_invalid" value="true" {{if $form.IsInvalid}}checked{{end}}>
-            </label></p>
+        <p>
+            <label>
+                <input type="checkbox" name="in_maternity" id="in_maternity" value="true"
+                    {{if $form.InMaternity}}checked{{end}}>
+                В декрете (отпуск по уходу)
+            </label>
+        </p>
+
+        <div id="maternity-start-block" {{if not $form.InMaternity}}hidden{{end}}>
+            <p><label>Дата начала декрета<br>
+                    <input type="date" name="maternity_date" id="maternity_date"
+                        value="{{$form.MaternityStart}}" max="{{.Today}}">
+                </label></p>
+        </div>
+
+        {{if $form.WasInMaternity}}
+        <div id="maternity-exit-block" {{if $form.InMaternity}}hidden{{end}}
+            data-maternity-start="{{$form.MaternityStart}}"
+            data-year-start="{{$form.CurrentYearStart}}"
+            data-year-end="{{$form.CurrentYearEnd}}">
+            <p class="muted">
+                Сотрудник выходит из декрета. Текущий рабочий год
+                {{$form.CurrentYearStart}} – {{$form.CurrentYearEnd}} будет завершён новой датой окончания,
+                следующие годы рассчитаются от неё. Заполните дату выхода для авторасчёта
+                или укажите дату окончания вручную.
+            </p>
+            <p><label>Дата выхода на работу (необязательно, для авторасчёта)<br>
+                    <input type="date" name="return_date" id="return_date" value="{{$form.ReturnDate}}" max="{{.Today}}">
+                </label></p>
+            <p><label>Новая дата окончания текущего рабочего года<br>
+                    <input type="date" name="new_year_end" id="new_year_end" value="{{$form.NewYearEnd}}">
+                </label></p>
+        </div>
+        {{end}}
 
         <p><button type="submit" class="btn">Сохранить</button></p>
     </form>
@@ -101,6 +132,47 @@
 
     district.addEventListener('change', render);
     render();
+
+    // Декрет: показываем дату начала при установленной галочке; при снятии галочки
+    // у сотрудника из декрета — блок выхода с авторасчётом новой даты окончания года.
+    const maternityCheckbox = document.getElementById('in_maternity');
+    const startBlock = document.getElementById('maternity-start-block');
+    const startInput = document.getElementById('maternity_date');
+    const exitBlock = document.getElementById('maternity-exit-block');
+    const returnInput = document.getElementById('return_date');
+    const yearEndInput = document.getElementById('new_year_end');
+
+    function renderMaternity() {
+        const checked = maternityCheckbox.checked;
+        if (startBlock) {
+            startBlock.hidden = !checked;
+            startInput.required = checked;
+        }
+        if (exitBlock) {
+            exitBlock.hidden = checked;
+            yearEndInput.required = !checked;
+        }
+    }
+
+    // Авторасчёт: календарные дни между датой начала декрета и датой выхода
+    // прибавляются к прежней дате окончания текущего рабочего года.
+    function autoCalcYearEnd() {
+        if (!exitBlock || maternityCheckbox.checked) return;
+        const maternityStart = exitBlock.dataset.maternityStart;
+        const oldEnd = exitBlock.dataset.yearEnd;
+        if (!returnInput.value || !maternityStart || !oldEnd) return;
+        const days = Math.round((new Date(returnInput.value) - new Date(maternityStart)) / 86400000);
+        if (isNaN(days) || days < 0) return;
+        const next = new Date(oldEnd);
+        next.setDate(next.getDate() + days);
+        yearEndInput.value = next.toISOString().slice(0, 10);
+    }
+
+    if (maternityCheckbox) {
+        maternityCheckbox.addEventListener('change', renderMaternity);
+        if (returnInput) returnInput.addEventListener('change', autoCalcYearEnd);
+        renderMaternity();
+    }
 })();
 </script>
 {{end}}

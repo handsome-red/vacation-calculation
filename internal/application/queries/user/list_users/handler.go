@@ -85,7 +85,7 @@ func (h *Handler) Handle(ctx context.Context, query Query) (*Result, error) {
 			DepartmentTitle: u.Department().Title,
 			DistrictTitle:   u.District().Title(),
 			WorkdayDuration: u.WorkdayDuration().Int(),
-			IsInvalid:       u.IsInvalid(),
+			InMaternity:     u.IsInMaternity(),
 			TotalExperience: u.ExperienceLabel(),
 			Role:            u.RoleLabel(),
 		})

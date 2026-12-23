@@ -97,10 +97,12 @@ type userPageData struct {
 	Department      string
 	WorkdayDuration string
 	Email           string
-	IsInvalid       bool
-	Experience      string
-	Initials        string
-	PositionTitle   string
+	InMaternity     bool
+	// MaternityStart — дата начала декрета (ДД.ММ.ГГГГ) или пустая строка.
+	MaternityStart string
+	Experience     string
+	Initials       string
+	PositionTitle  string
 
 	YearStats []yearStatView
 	Current   currentYearView
@@ -113,7 +115,10 @@ type yearStatView struct {
 	Base      int
 	Seniority int
 	Irregular int
-	Shifts    []shiftView
+	// Suspended — год приостановлен декретом; SuspendedAt — дата его начала.
+	Suspended   bool
+	SuspendedAt string
+	Shifts      []shiftView
 }
 
 type shiftView struct {
@@ -129,8 +134,21 @@ type currentYearView struct {
 	Used      int
 	Available int
 	Remaining float64
+	// Planned — дни, оформленные (включая черновики) на будущее в счёт рабочего
+	// года сверх заработанных: Заработано − Списано < 0.
+	Planned   float64
 	Carryover int
 	Today     string
+}
+
+// splitRemaining делит Заработано−Списано на «Остаток» (не ниже нуля, как
+// остатки по годам в балансах) и «Запланировано» (оформлено авансом за ещё
+// не отработанные месяцы рабочего года).
+func splitRemaining(remaining float64) (rest float64, planned float64) {
+	if remaining >= 0 {
+		return remaining, 0
+	}
+	return 0, -remaining
 }
 
 // assembleUserPageData собирает flat-слайс данных из domain-моделей для шаблонa.
@@ -149,11 +167,15 @@ func assembleUserPageData(result *get_user.Result) *userPageData {
 		Department:      u.Department().String(),
 		WorkdayDuration: fmt.Sprintf("%d ч.", u.WorkdayDuration()),
 		Email:           u.Email().Value(),
-		IsInvalid:       u.IsInvalid(),
+		InMaternity:     u.IsInMaternity(),
 		Experience:      u.ExperienceLabel(),
 		Initials:        u.Initials(),
 		Role:            u.RoleLabel(),
 		Warnings:        result.Warnings,
+	}
+
+	if ms, ok := u.MaternityStartDate(); ok {
+		data.MaternityStart = ms.Format("02.01.2006")
 	}
 
 	if pos := u.Position(); pos != "" {
@@ -168,7 +190,11 @@ func assembleUserPageData(result *get_user.Result) *userPageData {
 			Base:      ys.Base,
 			Seniority: ys.Seniority,
 			Irregular: ys.Irregular,
+			Suspended: ys.Suspended,
 			Shifts:    make([]shiftView, 0),
+		}
+		if ys.Suspended {
+			sv.SuspendedAt = ys.SuspendedAt.Format("02.01.2006")
 		}
 		for _, s := range ys.Shifts {
 			name, _ := vacation.ShiftKindName(s.Kind)
@@ -188,13 +214,15 @@ func assembleUserPageData(result *get_user.Result) *userPageData {
 			todayInYear = todayInYear.Truncate(24 * time.Hour)
 		}
 		totalEntitlement := c.Year.Base + c.Year.Seniority + c.Year.Irregular
+		remaining, planned := splitRemaining(c.Remaining)
 		data.Current = currentYearView{
 			Range:     fmt.Sprintf("%s – %s", c.Year.From.Format("02.01.2006"), c.Year.To.AddDate(0, 0, -1).Format("02.01.2006")),
 			Total:     totalEntitlement,
 			Earned:    c.Earned,
 			Used:      c.Used,
 			Available: totalEntitlement - c.Used,
-			Remaining: c.Remaining,
+			Remaining: remaining,
+			Planned:   planned,
 			Carryover: result.Carryover,
 			Today:     c.Today.Format("02.01.2006"),
 		}
@@ -329,7 +357,10 @@ func (h *UserHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		DistrictCode:    r.FormValue("district"),
 		WorkdayDuration: workday,
 		Email:           r.FormValue("email"),
-		InMaternity:       r.FormValue("is_invalid") == "true",
+		InMaternity:     r.FormValue("in_maternity") == "true",
+		MaternityDate:   r.FormValue("maternity_date"),
+		ReturnDate:      r.FormValue("return_date"),
+		NewYearEnd:      r.FormValue("new_year_end"),
 		Password:        r.FormValue("password"),
 	}
 	cmd.Caller, _ = authmiddleware.CallerFromContext(r.Context())
@@ -351,12 +382,25 @@ func (h *UserHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		h.renderEditError(w, r, ferr)
 		return
 	}
-	view.Form = edit_form.Form{
-		LastName: cmd.LastName, FirstName: cmd.FirstName, MiddleName: cmd.MiddleName,
-		Email: cmd.Email, BirthDate: cmd.BirthDate, Position: cmd.Position, HiredAt: cmd.HiredAt,
-		Experience: r.FormValue("experience"), District: cmd.DistrictCode, Department: cmd.DepartmentCode,
-		WorkdayDuration: r.FormValue("workday_duration"), IsInvalid: cmd.InMaternity,
-	}
+	form := view.Form
+	form.LastName = cmd.LastName
+	form.FirstName = cmd.FirstName
+	form.MiddleName = cmd.MiddleName
+	form.Email = cmd.Email
+	form.BirthDate = cmd.BirthDate
+	form.Position = cmd.Position
+	form.HiredAt = cmd.HiredAt
+	form.Experience = r.FormValue("experience")
+	form.District = cmd.DistrictCode
+	form.Department = cmd.DepartmentCode
+	form.WorkdayDuration = r.FormValue("workday_duration")
+	// Декрет: введённые значения воспроизводятся, WasInMaternity и границы
+	// текущего рабочего года остаются от состояния в БД.
+	form.InMaternity = cmd.InMaternity
+	form.MaternityStart = cmd.MaternityDate
+	form.ReturnDate = cmd.ReturnDate
+	form.NewYearEnd = cmd.NewYearEnd
+	view.Form = form
 	view.Error = err.Error()
 	w.WriteHeader(http.StatusBadRequest)
 	if err := h.templates.Render(w, "user_edit.html", view); err != nil {

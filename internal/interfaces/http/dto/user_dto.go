@@ -19,34 +19,41 @@ type UserDTO struct {
 	District        string
 	WorkdayDuration int
 	Email           string
-	IsInvalid       bool
-	Experience      string
-	CreatedAt       string
-	UpdatedAt       string
+	InMaternity     bool
+	// MaternityStartDate — дата начала декрета (ДД.ММ.ГГГГ) или пустая строка.
+	MaternityStartDate string
+	Experience         string
+	CreatedAt          string
+	UpdatedAt          string
 
 	Initials string
 }
 
 func ToUser(u *user.User) UserDTO {
+	var maternityStart string
+	if t, ok := u.MaternityStartDate(); ok {
+		maternityStart = t.Format("02.01.2006")
+	}
 	return UserDTO{
-		ID:              u.ID().String(),
-		Status:          u.Status().String(),
-		IsActive:        u.IsActive(),
-		LastName:        u.LastName(),
-		FirstName:       u.FirstName(),
-		MiddleName:      u.MiddleName(),
-		BirthDate:       u.BirthDate().HumanRead(),
-		Position:        u.Position().Title(),
-		HiredAt:         u.HiredAt().String(),
-		Department:      u.Department().Title,
-		District:        u.District().Title(),
-		WorkdayDuration: u.WorkdayDuration().Int(),
-		Email:           u.Email().String(),
-		IsInvalid:       u.IsInvalid(),
-		Experience:      u.Experience().String(),
-		CreatedAt:       u.CreatedAt().Format(dateFormat),
-		UpdatedAt:       u.UpdatedAt().Format(dateFormat),
-		Initials:        u.Initials(),
+		ID:                 u.ID().String(),
+		Status:             u.Status().String(),
+		IsActive:           u.IsActive(),
+		LastName:           u.LastName(),
+		FirstName:          u.FirstName(),
+		MiddleName:         u.MiddleName(),
+		BirthDate:          u.BirthDate().HumanRead(),
+		Position:           u.Position().Title(),
+		HiredAt:            u.HiredAt().String(),
+		Department:         u.Department().Title,
+		District:           u.District().Title(),
+		WorkdayDuration:    u.WorkdayDuration().Int(),
+		Email:              u.Email().String(),
+		InMaternity:        u.IsInMaternity(),
+		MaternityStartDate: maternityStart,
+		Experience:         u.Experience().String(),
+		CreatedAt:          u.CreatedAt().Format(dateFormat),
+		UpdatedAt:          u.UpdatedAt().Format(dateFormat),
+		Initials:           u.Initials(),
 	}
 }
 

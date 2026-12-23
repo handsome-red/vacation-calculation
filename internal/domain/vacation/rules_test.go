@@ -38,14 +38,15 @@ func TestSeniorityOnlyForCivilServants(t *testing.T) {
 	at := func(y int) time.Time { return hired.AddDate(y, 0, 0) }
 
 	civil := calc.SeniorityAtFromHired(hired, 0, true)
-	for years, want := range map[int]int{0: 1, 1: 1, 4: 1, 5: 5, 9: 5, 10: 7, 14: 7, 15: 10, 30: 10} {
+	for years, want := range map[int]int{0: 0, 1: 1, 4: 1, 5: 5, 9: 5, 10: 7, 14: 7, 15: 10, 30: 10} {
 		if got := civil(at(years)); got != want {
 			t.Errorf("госслужащий, стаж %d лет: %d дн., want %d", years, got, want)
 		}
 	}
-	// стаж до приёма учитывается: 3 года работы + 2 года (730 дн.) до приёма = 5 лет
-	if got := calc.SeniorityAtFromHired(hired, 730, true)(at(3)); got != 5 {
-		t.Errorf("со стажем до приёма: %d, want 5", got)
+	// Стаж до приёма учитывается через виртуальную дату начала: приём 10.03.2020
+	// и 730 дней до приёма дают дату 11.03.2018, поэтому на at(4) ровно 5 лет.
+	if got := calc.SeniorityAtFromHired(hired, 730, true)(at(4)); got != 5 {
+		t.Errorf("со стажем до приёма на 4-й год работы: %d, want 5", got)
 	}
 	if got := calc.SeniorityAtFromHired(hired, 0, false)(at(20)); got != 0 {
 		t.Errorf("прочий персонал: %d, want 0", got)
@@ -58,8 +59,8 @@ func TestSeniorityOnlyForCivilServants(t *testing.T) {
 
 func TestUnpaidLeaveShiftsWorkYearAndWarns(t *testing.T) {
 	uid := user.GenerateUserID()
-	leave, _ := NewVacation(NewVacationID(), uid, KindUnpaid, ymd(2026, time.June, 1), ymd(2026, time.June, 20), ymd(2026, time.March, 10), time.Now())
-	draft, _ := NewVacation(NewVacationID(), uid, KindUnpaid, ymd(2026, time.July, 1), ymd(2026, time.July, 30), ymd(2026, time.March, 10), time.Now())
+	leave := newTestVacation(t, uid, KindUnpaid, ymd(2026, time.June, 1), ymd(2026, time.June, 20), ymd(2026, time.March, 10))
+	draft := newTestVacation(t, uid, KindUnpaid, ymd(2026, time.July, 1), ymd(2026, time.July, 30), ymd(2026, time.March, 10))
 	_ = leave.Approve(time.Now())
 
 	shifts := WithUnpaidLeaves(nil, []*Vacation{leave, draft})
@@ -112,7 +113,7 @@ func TestValidateCreationParts(t *testing.T) {
 
 	// перерыв 13 дней между частями — нарушение (нужно 14)
 	uid := user.GenerateUserID()
-	existing, _ := NewVacation(NewVacationID(), uid, KindBase, ymd(2026, time.June, 1), ymd(2026, time.June, 14), ymd(2026, time.March, 10), time.Now())
+	existing := newTestVacation(t, uid, KindBase, ymd(2026, time.June, 1), ymd(2026, time.June, 14), ymd(2026, time.March, 10))
 	v, _ = ValidateCreation([]CreationPeriod{{Start: ymd(2026, time.June, 28), End: ymd(2026, time.July, 4)}}, year, []*Vacation{existing}, Holidays{}, today)
 	if len(v) == 0 || !errors.Is(v[0], ErrGapTooSmall) {
 		t.Errorf("перерыв 13 дней: %v", v)

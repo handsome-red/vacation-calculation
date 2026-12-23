@@ -28,7 +28,7 @@ func TestSessionSurvivesRestartAndEndsOnLogout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restarted := httptest.NewServer(handler)
+	restarted := httptest.NewServer(withVacationsPrefix(handler))
 	defer restarted.Close()
 
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

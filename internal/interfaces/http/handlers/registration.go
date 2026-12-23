@@ -48,7 +48,7 @@ func (h *RegistrationHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	experience, err :=  strconv.Atoi(r.FormValue("experience"))
+	experience, err := strconv.Atoi(r.FormValue("experience"))
 	if err != nil {
 		experience = 0
 	}
@@ -68,10 +68,11 @@ func (h *RegistrationHandler) Register(w http.ResponseWriter, r *http.Request) {
 		DistrictCode:    r.FormValue("district"),
 		Position:        r.FormValue("position"),
 		BirthDate:       r.FormValue("birth_date"),
-		Experience: 	experience,
+		Experience:      experience,
 		HiredAt:         r.FormValue("hired_at"),
 		WorkdayDuration: workday,
-		IsInvalid:       r.FormValue("is_invalid") == "true",
+		InMaternity:     r.FormValue("in_maternity") == "true",
+		MaternityDate:   r.FormValue("maternity_date"),
 	}
 	caller, _ := middleware.CallerFromContext(r.Context())
 	cmd.Districts = caller.Scope()

@@ -68,19 +68,6 @@ func (s *Service) Load(ctx context.Context, u *user.User, until date.Date, exclu
 		return nil, fmt.Errorf("shifts: %w", err)
 	}
 
-	// Открытый декрет (To.IsZero()) тянется до границы расчёта,
-	// чтобы рабочий год автоматически сдвигался, пока сотрудник не вышел.
-	now := time.Now()
-	for i := range shifts {
-		if shifts[i].To.IsZero() {
-			effectiveTo := until.Time()
-			if now.After(effectiveTo) {
-				effectiveTo = now
-			}
-			shifts[i].To = effectiveTo
-		}
-	}
-
 	shifts = vacation.WithUnpaidLeaves(shifts, vacations)
 
 	stored, err := s.workYearRepo.ListByUser(ctx, u.ID())
@@ -112,18 +99,57 @@ func (s *Service) Load(ctx context.Context, u *user.User, until date.Date, exclu
 }
 
 // Years — рабочие годы сотрудника до даты until: сохранённые stored, затем расчётные
-// с концами ends, заданными администратором.
+// с концами ends, заданными администратором. При активном декрете расчёт ограничивается
+// датой начала декрета: годы после неё не генерируются, а год, в который декрет начался,
+// помечается приостановленным (Suspended) — дни с этой даты не начисляются.
 func (s *Snapshot) Years(stored []vacation.WorkYear, ends []vacation.WorkYearEnd, until date.Date) ([]vacation.YearStat, error) {
 	hiredAt := s.User.HiredAt().Time()
-	return s.calc.FindYearStatWithEnds(
+	boundary := until.Time().AddDate(0, 0, 1)
+	maternityStart, suspended := s.maternityBoundary(until)
+	if suspended {
+		boundary = maternityStart
+		if !boundary.After(hiredAt) {
+			// Декрет с первого дня работы: первый год создаётся и сразу приостанавливается.
+			boundary = hiredAt.AddDate(0, 0, 1)
+		}
+	}
+
+	stats, err := s.calc.FindYearStatWithEnds(
 		hiredAt,
-		until.Time().AddDate(0, 0, 1),
+		boundary,
 		s.User.IsIrregular(),
 		s.Shifts,
 		s.calc.SeniorityAtFromHired(hiredAt, s.User.ExperienceDays(), s.User.Position().IsCivilServant()),
 		stored,
 		ends,
 	)
+	if err != nil {
+		return nil, err
+	}
+
+	if suspended && len(stats) > 0 {
+		last := len(stats) - 1
+		at := maternityStart
+		if at.Before(stats[last].From) {
+			at = stats[last].From
+		}
+		stats[last].Suspended = true
+		stats[last].SuspendedAt = at
+	}
+	return stats, nil
+}
+
+// maternityBoundary — при активном декрете возвращает дату его начала; false — декрет
+// не активен, дата начала не указана или декрет ещё не начался (дата позже until).
+func (s *Snapshot) maternityBoundary(until date.Date) (time.Time, bool) {
+	if !s.User.IsInMaternity() {
+		return time.Time{}, false
+	}
+	start, ok := s.User.MaternityStartDate()
+	if !ok || start.After(until.Time()) {
+		return time.Time{}, false
+	}
+	return start, true
 }
 
 // Freeze сохраняет рабочие годы сотрудника, закончившиеся до today: после этого их
@@ -144,10 +170,12 @@ func (s *Service) Freeze(ctx context.Context, u *user.User, today date.Date) err
 }
 
 // EndedYears — ещё не сохранённые годы из stats, закончившиеся до today.
+// Приостановленные декретом годы пропускаются: они ещё не закончились,
+// их новый конец будет задан при выходе из декрета.
 func EndedYears(stats []vacation.YearStat, today date.Date) []vacation.WorkYear {
 	out := make([]vacation.WorkYear, 0)
 	for i, y := range stats {
-		if y.Stored || y.To.After(today.Time()) {
+		if y.Stored || y.Suspended || y.To.After(today.Time()) {
 			continue
 		}
 		out = append(out, ToWorkYear(i+1, y))

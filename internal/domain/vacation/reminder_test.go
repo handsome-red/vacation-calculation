@@ -11,7 +11,7 @@ func TestUpcomingForReminder(t *testing.T) {
 	today := ymd(2026, time.October, 29)
 	alice, bob := user.GenerateUserID(), user.GenerateUserID()
 	mk := func(uid user.UserID, from, to time.Time, approve bool) *Vacation {
-		v, _ := NewVacation(NewVacationID(), uid, KindBase, DateOf(from), DateOf(to), ymd(2026, time.March, 10), time.Now())
+		v := newTestVacation(t, uid, KindBase, DateOf(from), DateOf(to), ymd(2026, time.March, 10))
 		if approve {
 			_ = v.Approve(time.Now())
 		}

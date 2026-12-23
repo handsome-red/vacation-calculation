@@ -60,6 +60,12 @@ func (s *Service) WithRebind(ctx context.Context, userID user.UserID, adding []v
 		return err
 	}
 
+	// change мог изменить и данные сотрудника (например, снять состояние декрета):
+	// перечитываем актуальное состояние, чтобы расчёт «после» был от него.
+	u, err = s.userRepo.FindByID(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("reload user: %w", err)
+	}
 	after, _, err := s.LoadAll(ctx, u)
 	if err != nil {
 		return err

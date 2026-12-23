@@ -16,12 +16,14 @@ type User struct {
 	birthDate       BirthDate       // Дата рождения
 	position        Position        // Должность
 	hiredAt         HiredDate       // Дата приема на работу
-	experienceDays  int				// Дней стажа до приема на работу
+	experienceDays  int             // Дней стажа до приема на работу
 	department      Department      // Территориальный отдел
 	district        District        // Район/Отдел
 	workdayDuration WorkdayDuration // Продолжительность рабочего дня
 	email           Email           // Почта
-	isInvalid       bool            // Инвалидность
+	isInvalid       bool            // Инвалидность (историческое поле, больше не редактируется)
+	inMaternity     bool            // В декрете (отпуск по уходу за ребёнком)
+	maternityStart  *time.Time      // Дата начала декрета; nil — дата не указана
 	superadmin      bool            // Суперадминистратор
 	password        Password
 	createdAt       time.Time
@@ -44,9 +46,12 @@ type UserParams struct {
 	District        District
 	WorkdayDuration WorkdayDuration
 	IsInvalid       bool
-	Superadmin      bool
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	InMaternity     bool
+	// MaternityStart — дата начала декрета; nil — дата не указана (например, после переноса данных).
+	MaternityStart *time.Time
+	Superadmin     bool
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 func NewUser(
@@ -62,7 +67,8 @@ func NewUser(
 	district District,
 	workdayDuration WorkdayDuration,
 	email Email,
-	isInvalid bool,
+	inMaternity bool,
+	maternityStart *time.Time,
 	password Password,
 ) (*User, error) {
 
@@ -81,7 +87,8 @@ func NewUser(
 		district:        district,
 		workdayDuration: workdayDuration,
 		email:           email,
-		isInvalid:       isInvalid,
+		inMaternity:     inMaternity,
+		maternityStart:  maternityStart,
 		password:        password,
 		createdAt:       now,
 		updatedAt:       now,
@@ -106,6 +113,8 @@ func ReconstructUser(p UserParams) *User {
 		district:        p.District,
 		workdayDuration: p.WorkdayDuration,
 		isInvalid:       p.IsInvalid,
+		inMaternity:     p.InMaternity,
+		maternityStart:  p.MaternityStart,
 		superadmin:      p.Superadmin,
 		createdAt:       p.CreatedAt,
 		updatedAt:       p.UpdatedAt,
@@ -173,6 +182,27 @@ func (u *User) ExperienceLabel() string {
 
 func (u *User) IsInvalid() bool {
 	return u.isInvalid
+}
+
+// IsInMaternity — сотрудник в декрете (отпуск по уходу за ребёнком).
+func (u *User) IsInMaternity() bool {
+	return u.inMaternity
+}
+
+// MaternityStartDate — дата начала декрета; false — дата не указана.
+func (u *User) MaternityStartDate() (time.Time, bool) {
+	if u.maternityStart == nil {
+		return time.Time{}, false
+	}
+	return *u.maternityStart, true
+}
+
+// MaternityStartISO — дата начала декрета в формате YYYY-MM-DD или пустая строка.
+func (u *User) MaternityStartISO() string {
+	if u.maternityStart == nil {
+		return ""
+	}
+	return u.maternityStart.Format(time.DateOnly)
 }
 
 func (u *User) isAdmin() bool {
@@ -255,7 +285,7 @@ func (u *User) UpdatedAt() time.Time {
 }
 
 func (u *User) ExperienceDays() int {
-    return u.experienceDays
+	return u.experienceDays
 }
 
 // Initials — «Фамилия И.О.»; инициал пропускается, если имени или отчества нет.
@@ -283,16 +313,25 @@ type Profile struct {
 	District        District
 	WorkdayDuration WorkdayDuration
 	Email           Email
-	InMarernity       bool
+	InMaternity     bool
+	// MaternityStart — дата начала декрета; обязательна при InMaternity.
+	MaternityStart *time.Time
 }
 
-// UpdateProfile заменяет данные сотрудника. Пароль, статус и права не меняются.
+// UpdateProfile заменяет данные сотрудника. Пароль, статус, права и признак
+// инвалидности не меняются.
 func (u *User) UpdateProfile(p Profile) error {
 	if p.LastName == "" || p.FirstName == "" || p.MiddleName == "" {
 		return ErrNameRequired
 	}
 	if p.ExperienceDays < 0 {
 		return ErrExperienceInvalid
+	}
+	if p.InMaternity && p.MaternityStart == nil {
+		return ErrMaternityDateRequired
+	}
+	if !p.InMaternity {
+		p.MaternityStart = nil
 	}
 	u.lastName = p.LastName
 	u.firstName = p.FirstName
@@ -305,7 +344,8 @@ func (u *User) UpdateProfile(p Profile) error {
 	u.district = p.District
 	u.workdayDuration = p.WorkdayDuration
 	u.email = p.Email
-	u.isInvalid = p.InMarernity
+	u.inMaternity = p.InMaternity
+	u.maternityStart = p.MaternityStart
 	u.updatedAt = time.Now().UTC()
 	return nil
 }

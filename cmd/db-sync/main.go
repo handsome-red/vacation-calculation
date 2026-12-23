@@ -2,17 +2,17 @@ package main
 
 import (
 	"bufio"
+	"context"
+	"database/sql"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-	"database/sql"
-	"context"
-	"regexp"
-	"math"
 
 	_ "modernc.org/sqlite"
 )
@@ -196,7 +196,7 @@ func countBalance(pattern string) ([]Statistic, error) {
 				BaseStart:      strconv.Itoa(first.dnOsn),
 				IrregularStart: strconv.Itoa(first.dnDolj),
 				SeniorityStart: strconv.Itoa(first.dnDop),
-				BaseEnd: strconv.Itoa(baseEnd),
+				BaseEnd:        strconv.Itoa(baseEnd),
 				IrregularEnd:   strconv.Itoa(last.dnDolj - last.dnVsDolj),
 				SeniorityEnd:   strconv.Itoa(last.dnDop - last.dnVsDop),
 			})
@@ -419,7 +419,6 @@ func calcGosStaj(periods []stajPeriod, asOf time.Time) (string, int) {
 		totalDays += d
 	}
 
-
 	totalMonths += totalDays / 30
 	totalDays = totalDays % 30
 	totalYears += totalMonths / 12
@@ -427,8 +426,6 @@ func calcGosStaj(periods []stajPeriod, asOf time.Time) (string, int) {
 
 	return fmt.Sprintf("%d л. %d мес. %d дн.", totalYears, totalMonths, totalDays), totalYears
 }
-
-
 
 // formatCardStaj переводит строку формата "ГГММДД" (например, "020616") в "2 л. 6 мес. 16 дн."
 func formatCardStaj(raw string) string {
@@ -453,68 +450,68 @@ func printBalance(statistic []Statistic) {
 		fmt.Printf("%s | Стаж ГГС (по периодам): %s (полных лет: %d) | В карточке (ST_GOS): %s\n",
 			s.FIO, s.StajGosHistory, s.StajGosYears, s.StajGosCard)
 		for _, b := range s.Balances {
-		fmt.Printf("%s - %s\n", b.WorkYearStart, b.WorkYearEnd)
-		fmt.Printf("%s - %s - %s\n", b.BaseStart, b.IrregularStart, b.SeniorityStart)
-		fmt.Printf("%s - %s - %s\n", b.BaseEnd, b.IrregularEnd, b.SeniorityEnd)
+			fmt.Printf("%s - %s\n", b.WorkYearStart, b.WorkYearEnd)
+			fmt.Printf("%s - %s - %s\n", b.BaseStart, b.IrregularStart, b.SeniorityStart)
+			fmt.Printf("%s - %s - %s\n", b.BaseEnd, b.IrregularEnd, b.SeniorityEnd)
 		}
 		fmt.Println()
-		}
-		}
-		func resolveFIO(cards map[string]empCard, vnutN string) string {
-		if c, ok := cards[vnutN]; ok && c.fio != "" {
+	}
+}
+func resolveFIO(cards map[string]empCard, vnutN string) string {
+	if c, ok := cards[vnutN]; ok && c.fio != "" {
 		return c.fio
-		}
-		return fmt.Sprintf("Сотрудник (VNUT_N: %s)", vnutN)
-		}
-		func splitCSVLine(line string) []string {
-		var fields []string
-		var cur strings.Builder
-		inQuotes := false
-		for i := 0; i < len(line); i++ {
+	}
+	return fmt.Sprintf("Сотрудник (VNUT_N: %s)", vnutN)
+}
+func splitCSVLine(line string) []string {
+	var fields []string
+	var cur strings.Builder
+	inQuotes := false
+	for i := 0; i < len(line); i++ {
 		ch := line[i]
 		if ch == '"' {
-		inQuotes = !inQuotes
-		continue
+			inQuotes = !inQuotes
+			continue
 		}
 		if ch == ';' && !inQuotes {
-		fields = append(fields, cur.String())
-		cur.Reset()
-		continue
+			fields = append(fields, cur.String())
+			cur.Reset()
+			continue
 		}
 		cur.WriteByte(ch)
-		}
-		return append(fields, cur.String())
-		}
-		func getCol(record []string, colIdx map[string]int, name string) string {
-		idx, ok := colIdx[name]
-		if !ok || idx >= len(record) {
+	}
+	return append(fields, cur.String())
+}
+func getCol(record []string, colIdx map[string]int, name string) string {
+	idx, ok := colIdx[name]
+	if !ok || idx >= len(record) {
 		return ""
-		}
-		return strings.TrimSpace(record[idx])
-		}
-		func parseIntSafe(s string) int {
-		v, err := strconv.Atoi(strings.TrimSpace(s))
-		if err != nil {
+	}
+	return strings.TrimSpace(record[idx])
+}
+func parseIntSafe(s string) int {
+	v, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
 		return 0
-		}
-		return v
-		}
-		func formatDateRU(isoDate string) string {
-		t, err := time.Parse("2006-01-02", isoDate)
-		if err != nil {
+	}
+	return v
+}
+func formatDateRU(isoDate string) string {
+	t, err := time.Parse("2006-01-02", isoDate)
+	if err != nil {
 		return isoDate
-		}
-		return t.Format("02.01.2006")
-		}
+	}
+	return t.Format("02.01.2006")
+}
 
 type ExperienceDiff struct {
 	UserID            string
 	FIO               string
-	CSVYears          int    // оставляем для совместимости с вашим выводом логов
+	CSVYears          int // оставляем для совместимости с вашим выводом логов
 	CSVFormatted      string
-	CSVTotalDays      int    // общий стаж из CSV в днях
-	CalculatedInitExp int    // расчётный стаж до приёма (для записи в БД)
-	DBExperience      int    // текущее значение в БД
+	CSVTotalDays      int // общий стаж из CSV в днях
+	CalculatedInitExp int // расчётный стаж до приёма (для записи в БД)
+	DBExperience      int // текущее значение в БД
 	Status            string
 }
 

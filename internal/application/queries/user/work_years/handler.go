@@ -20,6 +20,9 @@ type Year struct {
 	Manual bool
 	// Stored — год закончился и сохранён: его границы не пересчитываются.
 	Stored bool
+	// Suspended — год приостановлен декретом: следующий не генерируется,
+	// дни с даты начала декрета не начисляются.
+	Suspended bool
 }
 
 type View struct {
@@ -61,12 +64,13 @@ func (h *Handler) Handle(ctx context.Context, userID string) (*View, error) {
 	for i, y := range snap.Stats {
 		last := y.To.AddDate(0, 0, -1)
 		view.Years = append(view.Years, Year{
-			Number: i + 1,
-			Start:  y.From.Format(time.DateOnly),
-			End:    last.Format(time.DateOnly),
-			Days:   vacation.DaysInclusive(y.From, last),
-			Manual: y.Manual,
-			Stored: y.Stored,
+			Number:    i + 1,
+			Start:     y.From.Format(time.DateOnly),
+			End:       last.Format(time.DateOnly),
+			Days:      vacation.DaysInclusive(y.From, last),
+			Manual:    y.Manual,
+			Stored:    y.Stored,
+			Suspended: y.Suspended,
 		})
 	}
 	return view, nil

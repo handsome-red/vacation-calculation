@@ -12,11 +12,7 @@ func TestDiscrepancies(t *testing.T) {
 	uid := user.GenerateUserID()
 	stats := []YearStat{yearStat(2025, 28, 0, 0), yearStat(2026, 28, 0, 0)}
 	add := func(start, end, yearStart time.Time) *Vacation {
-		v, err := NewVacation(NewVacationID(), uid, KindBase, DateOf(start), DateOf(end), DateOf(yearStart), time.Now())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
+		return newTestVacation(t, uid, KindBase, DateOf(start), DateOf(end), DateOf(yearStart))
 	}
 	d := func(y int, m time.Month, day int) time.Time { return time.Date(y, m, day, 0, 0, 0, 0, time.UTC) }
 

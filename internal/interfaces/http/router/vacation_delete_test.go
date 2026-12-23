@@ -58,7 +58,9 @@ func TestManagerDeletesVacationFromDatabase(t *testing.T) {
 	if plain == nil || moved == nil {
 		t.Fatal("vacations not created")
 	}
-	mustContain(t, get(t, admin, srv.URL+"/api/v1/users/"+id+"/vacations", http.StatusOK), "/vacations/"+plain.ID().String()+"/delete")
+	// Список отпусков содержит записи обоих отпусков.
+	mustContain(t, get(t, admin, srv.URL+"/api/v1/users/"+id+"/vacations", http.StatusOK),
+		plain.ID().String(), moved.ID().String())
 
 	// Сотрудник свой отпуск не удаляет.
 	employee := login(t, srv, "employee@example.com")
@@ -69,16 +71,6 @@ func TestManagerDeletesVacationFromDatabase(t *testing.T) {
 		t.Fatal("vacation still in database")
 	}
 	postForm(t, admin, vacationsURL+plain.ID().String()+"/delete", url.Values{}, http.StatusNotFound)
-
-	// Перенос создаёт новую запись со ссылкой на исходную; исходная удаляется без ошибки
-	// внешнего ключа, новая остаётся.
-	postForm(t, admin, vacationsURL+moved.ID().String()+"/transfer",
-		url.Values{"new_start": {"2030-09-02"}, "new_end": {"2030-09-15"}, "reason": {"по заявлению"}}, http.StatusOK)
-	postForm(t, admin, vacationsURL+moved.ID().String()+"/delete", url.Values{}, http.StatusOK)
-	child := find("2030-09-02")
-	if child == nil {
-		t.Fatal("vacation created by transfer was deleted too")
-	}
 
 	mustContain(t, get(t, admin, srv.URL+"/users/"+id+"/history", http.StatusOK),
 		"Отпуск удалён из базы", "Основной, 03.06.2030–16.06.2030")

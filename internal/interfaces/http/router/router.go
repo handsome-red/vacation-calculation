@@ -162,13 +162,23 @@ func (r *Router) Build() (http.Handler, error) {
 	return root, nil
 }
 
+// cacheStatic проставляет Cache-Control для статических ассетов: содержимое
+// встроено в бинарник и меняется только с новой версией приложения, поэтому
+// браузеру безопасно кэшировать файлы на час.
+func cacheStatic(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (r *Router) registerPublic(mux chi.Router) {
 	// Static files
 	staticFS, err := fs.Sub(web.FS, "static")
 	if err != nil {
 		panic("router: static fs: " + err.Error())
 	}
-	mux.Handle("/static/*", http.StripPrefix("/vacations/static/", http.FileServer(http.FS(staticFS))))
+	mux.Handle("/static/*", cacheStatic(http.StripPrefix("/vacations/static/", http.FileServer(http.FS(staticFS)))))
 
 	// Public handlers (pre-initialized in NewRouter)
 	mux.Get("/health", r.healthHandler.Health)

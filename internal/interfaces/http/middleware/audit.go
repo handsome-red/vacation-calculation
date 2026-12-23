@@ -84,7 +84,10 @@ func (a *Auditor) Middleware(next http.Handler) http.Handler {
 		if rctx == nil {
 			return
 		}
-		action, ok := a.actions[r.Method+" "+rctx.RoutePattern()]
+		// Маршруты монтируются под /vacations: шаблон chi содержит префикс,
+		// а ключи действий — нет.
+		pattern := strings.TrimPrefix(rctx.RoutePattern(), "/vacations")
+		action, ok := a.actions[r.Method+" "+pattern]
 		if !ok {
 			return
 		}

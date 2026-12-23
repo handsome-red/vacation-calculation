@@ -34,6 +34,9 @@ var (
 
 	ErrWorkdayDurationInvalid = errors.New("workday duration invalid")
 
+	// ErrMaternityDateRequired — флаг декрета установлен без даты его начала.
+	ErrMaternityDateRequired = errors.New("maternity start date is required")
+
 	ErrIDEmpty    = errors.New("user ID cannot be empty")
 	ErrIDRequired = errors.New("ID is required")
 

@@ -10,6 +10,7 @@ import (
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/get_calendar"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/get_user_calendar"
 	"github.com/handsome-red/vacation-calculation/internal/application/queries/vacation/new_calendar_day_form"
+	"github.com/handsome-red/vacation-calculation/internal/domain/calendar"
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
 	"github.com/handsome-red/vacation-calculation/internal/interfaces/http/dto"
 )
@@ -48,14 +49,9 @@ func (h *CalendarHandler) GetUserCalendar(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	year := time.Now().Year()
-	if s := r.URL.Query().Get("year"); s != "" {
-		v, err := strconv.Atoi(s)
-		if err != nil {
-			http.Error(w, "invalid year", http.StatusBadRequest)
-			return
-		}
-		year = v
+	year, ok := h.parseYear(w, r)
+	if !ok {
+		return
 	}
 
 	result, err := h.getUserCalendarUseCase.Handle(r.Context(), get_user_calendar.Query{
@@ -77,14 +73,9 @@ func (h *CalendarHandler) GetUserCalendar(w http.ResponseWriter, r *http.Request
 }
 
 func (h *CalendarHandler) GetCalendar(w http.ResponseWriter, r *http.Request) {
-	year := time.Now().Year()
-	if s := r.URL.Query().Get("year"); s != "" {
-		v, err := strconv.Atoi(s)
-		if err != nil {
-			http.Error(w, "invalid year", http.StatusBadRequest)
-			return
-		}
-		year = v
+	year, ok := h.parseYear(w, r)
+	if !ok {
+		return
 	}
 
 	result, err := h.getCalendarUseCase.Handle(r.Context(), get_calendar.Query{
@@ -102,6 +93,28 @@ func (h *CalendarHandler) GetCalendar(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error(r.Context(), "encode calendar response", "error", err)
 		return
 	}
+}
+
+// parseYear — параметр year запроса: некорректное значение (опечатка, год вне
+// диапазона календаря) — ошибка клиента, а не сервиса: 400 и WARN в логах,
+// чтобы посимвольный набор года в поле даты не засорял error-логи.
+func (h *CalendarHandler) parseYear(w http.ResponseWriter, r *http.Request) (int, bool) {
+	year := time.Now().Year()
+	if s := r.URL.Query().Get("year"); s != "" {
+		v, err := strconv.Atoi(s)
+		if err != nil {
+			h.logger.Warn(r.Context(), "invalid year parameter", "year", s)
+			http.Error(w, "invalid year", http.StatusBadRequest)
+			return 0, false
+		}
+		if !calendar.ValidYear(v) {
+			h.logger.Warn(r.Context(), "invalid year parameter", "year", v)
+			http.Error(w, "invalid year", http.StatusBadRequest)
+			return 0, false
+		}
+		year = v
+	}
+	return year, true
 }
 
 func (h *CalendarHandler) GetCalendarPage(w http.ResponseWriter, r *http.Request) {

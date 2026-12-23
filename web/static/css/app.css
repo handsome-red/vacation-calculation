@@ -266,6 +266,12 @@ td {
     grid-row: 1;
 }
 
+/* график отпусков справа от общей статистики */
+.card--schedule {
+    grid-column: 2;
+    grid-row: 1;
+}
+
 /* справа сверху */
 .card--balance {
     grid-column: 1 / -1;
@@ -299,6 +305,7 @@ td {
 
     .card--profile,
     .card--entitlement,
+    .card--schedule,
     .card--balance {
         grid-column: auto;
         grid-row: auto;
@@ -804,6 +811,44 @@ tbody tr[data-href]:hover {
 
 .schedule-table td {
     vertical-align: top;
+}
+
+/* Карточка графика в профиле сотрудника */
+.schedule-card-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.schedule-card-item {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    padding: 10px 12px;
+}
+
+.schedule-card-item-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+}
+
+.schedule-card-days {
+    font-weight: 500;
+    white-space: nowrap;
+    color: #0a58ca;
+}
+
+.schedule-card-dates {
+    margin-top: 4px;
+    color: #111827;
+}
+
+.schedule-card-period {
+    margin-top: 2px;
+    font-size: 0.85rem;
+    color: #6b7280;
 }
 
 .small-link {

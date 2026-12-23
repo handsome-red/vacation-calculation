@@ -9,11 +9,13 @@ type Command struct {
 	DepartmentCode  string
 	BirthDate       string
 	Position        string
-	Experience		int
+	Experience      int
 	HiredAt         string
 	DistrictCode    string
 	WorkdayDuration int
-	IsInvalid       bool
+	InMaternity     bool
+	// MaternityDate — дата начала декрета (YYYY-MM-DD); обязательна при InMaternity.
+	MaternityDate string
 	// Districts — в какие теротделы можно добавить сотрудника (права руководителя);
 	// nil — в любые (администратор, первичная настройка).
 	Districts []string

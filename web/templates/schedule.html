@@ -27,7 +27,7 @@
         </select>
     </form>
 
-    {{if .Approved}}<p class="notice-ok">Утверждено записей отпусков: {{.Approved}}.</p>{{end}}
+    <p class="notice-ok">Утверждено записей отпусков: {{.Approved}}.</p>
 
     <p>
         Сотрудников: {{len $s.Rows}} · с замечаниями: <strong>{{$s.WithIssues}}</strong> · с неутверждёнными частями: {{$s.ToApprove}}

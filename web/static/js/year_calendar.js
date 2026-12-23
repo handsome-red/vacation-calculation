@@ -2,7 +2,11 @@
     const el = document.getElementById("calendar");
     if (!el) return;
 
-    const year = parseInt(el.dataset.year, 10) || new Date().getFullYear();
+    // Валидный год календаря: ровно 4 цифры и разумный диапазон; иначе — текущий.
+    const parsedYear = parseInt(el.dataset.year, 10);
+    const year = /^\d{4}$/.test(String(parsedYear)) && parsedYear >= 2000 && parsedYear <= 2100
+        ? parsedYear
+        : new Date().getFullYear();
 
     const MONTHS = ["Январь","Февраль","Март","Апрель","Май","Июнь",
                     "Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];

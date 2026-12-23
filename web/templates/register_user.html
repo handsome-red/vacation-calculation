@@ -76,14 +76,37 @@
                     step="1" required>
                 </label></p>
 
-        <p><label>Инвалид<br>
-                <input type="hidden" name="is_invalid" value="false" required>
-                <input type="checkbox" name="is_invalid" value="true" {{if .Form.IsInvalid}}checked{{end}}>
+        <p>
+            <label>
+                <input type="checkbox" name="in_maternity" id="in_maternity" value="true"
+                    {{if .Form.InMaternity}}checked{{end}}>
+                В декрете (отпуск по уходу)
+            </label>
+        </p>
+        <p id="maternity-start-block" {{if not .Form.InMaternity}}hidden{{end}}><label>Дата начала декрета<br>
+                <input type="date" name="maternity_date" id="maternity_date"
+                    value="{{.Form.MaternityDate}}" max="{{.Today}}">
             </label></p>
 
         <p><button type="submit">Сохранить</button></p>
     </form>
 </div>
+
+<script>
+(function () {
+    const checkbox = document.getElementById('in_maternity');
+    const startBlock = document.getElementById('maternity-start-block');
+    const startInput = document.getElementById('maternity_date');
+
+    function render() {
+        startBlock.hidden = !checkbox.checked;
+        startInput.required = checkbox.checked;
+    }
+
+    checkbox.addEventListener('change', render);
+    render();
+})();
+</script>
 
 <script>
 (function () {

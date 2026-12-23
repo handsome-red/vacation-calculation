@@ -27,10 +27,12 @@ type Form struct {
 	MiddleName      string
 	Email           string
 	BirthDate       string
-Experience 			int
+	Experience      int
 	HiredAt         string
 	WorkdayDuration int
-	IsInvalid       bool
+	InMaternity     bool
+	// MaternityDate — дата начала декрета (YYYY-MM-DD); заполняется при InMaternity.
+	MaternityDate string
 }
 
 type Result struct {
@@ -38,7 +40,7 @@ type Result struct {
 	Districts   []DistrictOption
 	Departments []DepartmentOption
 
-	Errors    []string
-	Today     string
-	Form      Form
+	Errors []string
+	Today  string
+	Form   Form
 }

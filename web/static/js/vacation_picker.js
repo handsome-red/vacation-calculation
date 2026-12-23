@@ -27,6 +27,8 @@
         // Сколько дней выбранного вида можно взять с даты start (считает сервер):
         // { start, kind, promise, value: { days, lastDay, unlimited } | null, error }
         limit: null,
+        // год -> AbortController незавершённого запроса календаря этого года
+        loadAbort: new Map(),
     };
 
     // Переключатель года — над сеткой месяцев.
@@ -36,38 +38,68 @@
 
     showYear(state.year);
 
+    // Валидный год календаря: ровно 4 цифры и разумный диапазон. Отсекает
+    // запросы при посимвольном наборе года в поле даты (2 -> 20 -> 202 -> 2028).
+    function isValidCalendarYear(year) {
+        return /^\d{4}$/.test(String(year)) && year >= 2000 && year <= 2100;
+    }
+
+    // Загружает календарь года. Невалидный год — запрос не отправляется.
+    // Повторный запрос того же года отменяет предыдущий незавершённый
+    // (AbortController): «старый» промис перенаправляется на актуальный ответ,
+    // поэтому гонки и непогашенные отмены не всплывают наружу.
     function loadYear(year) {
-        if (!state.years.has(year)) {
-            const p = fetch(`/vacations/api/v1/users/${userId}/calendar?year=${year}`, {
-                headers: { Accept: "application/json" },
-            })
-                .then((res) => {
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                    return res.json();
-                })
-                .then((data) => {
-                    for (const d of data.days) {
-                        state.dayByDate.set(d.date, d);
-                        if (d.events && d.events.length > 0) {
-                            state.busyDates.add(d.date);
-                        }
-                    }
-                    state.loaded.set(year, data);
-                    return data;
-                })
-                .catch((err) => {
-                    state.years.delete(year); // дать повторить попытку
-                    throw err;
-                });
-            state.years.set(year, p);
+        if (!isValidCalendarYear(year)) {
+            return Promise.reject(new Error(`некорректный год календаря: ${year}`));
         }
-        return state.years.get(year);
+        if (state.years.has(year)) {
+            return state.years.get(year);
+        }
+
+        state.loadAbort.get(year)?.abort();
+        const controller = new AbortController();
+        state.loadAbort.set(year, controller);
+
+        const p = fetch(`/vacations/api/v1/users/${userId}/calendar?year=${year}`, {
+            headers: { Accept: "application/json" },
+            signal: controller.signal,
+        })
+            .then((res) => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.json();
+            })
+            .then((data) => {
+                for (const d of data.days) {
+                    state.dayByDate.set(d.date, d);
+                    if (d.events && d.events.length > 0) {
+                        state.busyDates.add(d.date);
+                    }
+                }
+                state.loaded.set(year, data);
+                if (state.loadAbort.get(year) === controller) state.loadAbort.delete(year);
+                return data;
+            })
+            .catch((err) => {
+                if (controller.signal.aborted) {
+                    // Запрос заменён новым для этого же года: ждём его результат.
+                    const fresh = state.years.get(year);
+                    if (fresh && fresh !== p) return fresh;
+                }
+                state.years.delete(year); // дать повторить попытку
+                if (state.loadAbort.get(year) === controller) state.loadAbort.delete(year);
+                throw err;
+            });
+        state.years.set(year, p);
+        return p;
     }
 
     // Загружает все годы, через которые проходит период [from, to].
     function ensureYears(from, to) {
         const loads = [];
         for (let y = parseInt(from.slice(0, 4), 10); y <= parseInt(to.slice(0, 4), 10); y++) {
+            if (!isValidCalendarYear(y)) {
+                return Promise.reject(new Error(`некорректный год календаря: ${y}`));
+            }
             loads.push(loadYear(y));
         }
         return Promise.all(loads);
@@ -478,7 +510,7 @@
                 });
 
                 if (!res.ok) {
-                    notify(await res.text());
+                    notify(await describeFailure(res));
                     btn.disabled = false;
                     return;
                 }
@@ -489,6 +521,29 @@
                 btn.disabled = false;
             }
         });
+    }
+
+    // Текст ошибки оформления для уведомления. Приложение отвечает JSON
+    // {"error": "..."} или простым текстом; HTML-страница вместо ответа —
+    // сбой шлюза/прокси или истёкшая сессия портала: сырое тело показывать
+    // нельзя, оно уходит в консоль для диагностики.
+    async function describeFailure(res) {
+        const text = await res.text();
+        try {
+            const data = JSON.parse(text);
+            if (data && data.error) return String(data.error);
+        } catch (_) {
+            // тело не JSON — разбирается ниже
+        }
+        const trimmed = text.trim();
+        if (trimmed.startsWith("<")) {
+            console.error(`Оформление отпуска: HTTP ${res.status}, ответ не из приложения`, text);
+            if (res.status === 401 || res.status === 403) {
+                return `Не удалось оформить отпуск (ошибка ${res.status}). Возможно, сессия портала истекла — войдите заново и повторите.`;
+            }
+            return `Не удалось оформить отпуск (ошибка ${res.status}): шлюз вернул страницу вместо ответа. Попробуйте ещё раз; если повторяется — обратитесь к администратору (подробности в консоли браузера).`;
+        }
+        return trimmed || `Не удалось оформить отпуск (ошибка ${res.status}).`;
     }
 
     function groupByMonth(days) {
@@ -522,26 +577,6 @@
         return a.from <= b.to && b.from <= a.to;
     }
 
-    async function calcEndDateWithCalendar(startIso, chargeableDays) {
-        if (!startIso || chargeableDays <= 0) return "";
-        const approxEnd = `${Number(startIso.slice(0, 4)) + 1}-12-31`;
-        await ensureYears(startIso, approxEnd);
-
-        let cursor = startIso;
-        let left = chargeableDays;
-
-        while (left > 0) {
-            const dayInfo = state.dayByDate.get(cursor);
-            if (!dayInfo?.isHoliday) {
-                left--;
-            }
-            if (left > 0) {
-                cursor = nextDayIso(cursor);
-            }
-        }
-        return cursor;
-    }
-
     function nextDayIso(iso) {
         const d = new Date(`${iso}T00:00:00`);
         d.setDate(d.getDate() + 1);
@@ -561,8 +596,11 @@
     async function calcEndDateWithCalendar(startIso, chargeableDays) {
         if (!startIso || chargeableDays <= 0) return "";
 
-        // Подгружаем текущий и следующий год (с запасом на длинный отпуск и праздники)
+        // Подгружаем текущий и следующий год (с запасом на длинный отпуск и праздники).
+        // Посимвольный набор года в поле даты в сеть не ходит: невалидный год —
+        // конец периода не считается, ввод обновится следующим событием.
         const startYear = Number(startIso.slice(0, 4));
+        if (!isValidCalendarYear(startYear)) return "";
         await ensureYears(startIso, `${startYear + 1}-12-31`);
 
         let cursor = startIso;
@@ -630,6 +668,10 @@
             state.limit = null;
             render();
             notifyPeriodsChanged();
+        } catch (err) {
+            // Отмена/ошибка загрузки календаря при посимвольном наборе даты:
+            // не всплывает как unhandled rejection, ввод обновится следующим событием.
+            console.error("vacation picker: table sync failed:", err);
         } finally {
             if (seq === tableSyncSeq) {
                 isSyncingFromTable = false;

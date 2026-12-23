@@ -22,6 +22,20 @@ type Day struct {
 	Name string
 }
 
+// Диапазон годов производственного календаря, обрабатываемых сервисом.
+// Границы совпадают с проверками date.New и разумными пределами данных.
+const (
+	MinYear = 1900
+	MaxYear = 2200
+)
+
+// ValidYear — год попадает в диапазон, для которого считается календарь.
+// Значения вне диапазона (в том числе посимвольный набор года в поле даты,
+// например «2» или «202») отклоняются до обращения к хранилищу.
+func ValidYear(year int) bool {
+	return year >= MinYear && year <= MaxYear
+}
+
 func BuildYear(year int, exceptions map[date.Date]Exception) (Calendar, error) {
 	months := make([]Month, 0, 12)
 

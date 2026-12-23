@@ -25,11 +25,12 @@ type CarryoverWarning struct {
 }
 
 // CarryoverWarnings — по закончившимся к today рабочим годам, где остались
-// неиспользованные (и не запланированные) дни.
+// неиспользованные (и не запланированные) дни. Приостановленные декретом годы
+// пропускаются: их конец сдвинется на выходе, срок переноса пока не течёт.
 func CarryoverWarnings(balances []YearBalance, today date.Date) []CarryoverWarning {
 	out := make([]CarryoverWarning, 0)
 	for _, b := range balances {
-		if today.Time().Before(b.Year.To) || b.Total() == 0 {
+		if today.Time().Before(b.Year.To) || b.Year.Suspended || b.Total() == 0 {
 			continue
 		}
 		deadline := CarryoverDeadline(b.Year)
@@ -67,7 +68,7 @@ func LateUses(vacations []*Vacation, stats []YearStat) []LateUse {
 			continue
 		}
 		y, ok := years[v.WorkYearStart()]
-		if !ok {
+		if !ok || y.Suspended {
 			continue
 		}
 		if deadline := CarryoverDeadline(y); v.EndDate().After(deadline) {
@@ -88,7 +89,7 @@ func LateAllocations(allocations []Allocation, balances []YearBalance) []LateUse
 	out := make([]LateUse, 0)
 	for _, a := range allocations {
 		y, ok := years[a.WorkYearStart]
-		if !ok {
+		if !ok || y.Suspended {
 			continue
 		}
 		if deadline := CarryoverDeadline(y); a.End.After(deadline) {

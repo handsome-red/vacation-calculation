@@ -39,6 +39,10 @@ type YearStat struct {
 	Manual bool
 	// Stored — год сохранён в базе, его границы не пересчитываются.
 	Stored bool
+	// Suspended — год приостановлен декретом: с даты SuspendedAt дни не начисляются,
+	// следующие рабочие годы не генерируются.
+	Suspended   bool
+	SuspendedAt time.Time // дата начала декрета
 }
 
 type CurrentYearInfo struct {
@@ -106,12 +110,9 @@ func (c WorkYearCalculator) FindYearStatWithEnds(
 		if !cursor.Before(now) {
 			return result, nil
 		}
-		var yearEnd time.Time
-		if y.Manual {
-			yearEnd = y.End.Time().AddDate(0, 0, 1)
-		} else {
-			yearEnd = calcShiftedYearEnd(cursor, shifts)
-		}
+		// Границы сохранённого года не пересчитываются: он уже закончен или его
+		// конец задан администратором, поэтому сдвиги задним числом его не двигают.
+		yearEnd := y.End.Time().AddDate(0, 0, 1)
 		result = append(result, year(cursor, yearEnd, y.Manual, true))
 		cursor = yearEnd
 	}
@@ -154,8 +155,18 @@ func (c WorkYearCalculator) CurrentYear(stats []YearStat, now time.Time, used in
 		return CurrentYearInfo{}, ErrCalcInvalidTime
 	}
 
+	// Приостановленный декретом год начисляет дни только до даты начала декрета:
+	// отпуск по уходу в стаж рабочего года не входит.
+	effective := now
+	if current.Suspended && current.SuspendedAt.Before(effective) {
+		effective = current.SuspendedAt
+	}
+	if effective.Before(current.From) {
+		effective = current.From
+	}
+
 	entitlement := current.Base + current.Seniority + current.Irregular
-	months := WorkedMonths(current.From, now, shiftCoverage(current.Shifts, current.From, now))
+	months := WorkedMonths(current.From, effective, shiftCoverage(current.Shifts, current.From, effective))
 
 	earned := float64(entitlement) / 12.0 * float64(months)
 	remaining := earned - float64(used)
@@ -184,7 +195,7 @@ func (c WorkYearCalculator) SeniorityAtFromHired(hiredAt time.Time, priorDays in
 	}
 }
 
-// seniorityForExperience: до 5 лет — 1 день, 5–10 — 5, 10–15 — 7, от 15 — 10.
+// seniorityForExperience: до года — 0, 1–5 — 1, 5–10 — 5, 10–15 — 7, от 15 — 10.
 // WorkedMonths — число отработанных месяцев рабочего года с from по now включительно
 // за вычетом excludedDays (исключаемые периоды). Полные календарные месяцы считаются
 // от даты начала года; остаток меньше 15 дней отбрасывается, от 15 дней — округляется

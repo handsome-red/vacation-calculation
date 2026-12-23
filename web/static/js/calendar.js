@@ -30,6 +30,7 @@
 
         let pickStart = null;   // первая кликнутая дата, ISO-строка
         let data = null;        // ответ сервера на текущий месяц
+        let controller = null;  // незавершённый запрос календаря
 
         el.innerHTML = "";
 
@@ -64,17 +65,32 @@
             grid.appendChild(cell);
         }
 
+        // Валидный год календаря: ровно 4 цифры и разумный диапазон.
+        function isValidCalendarYear(year) {
+            return /^\d{4}$/.test(String(year)) && year >= 2000 && year <= 2100;
+        }
+
         async function load() {
+            if (!isValidCalendarYear(year)) {
+                console.warn("calendar: year out of range:", year);
+                grid.innerHTML = `<p class="error">Год ${year} недоступен</p>`;
+                return;
+            }
             label.textContent = `${monthNames[month - 1]} ${year}`;
 
             const url = `/vacations/api/v1/users/${userId}/calendar?year=${year}&month=${month}`;
+            // Быстрые ←/→ отменяют предыдущий незавершённый запрос месяца:
+            // без этого поздний ответ мог бы перезаписать свежий.
+            controller?.abort();
+            controller = new AbortController();
             try {
-                const res = await fetch(url);
+                const res = await fetch(url, { signal: controller.signal });
                 if (!res.ok) {
                     throw new Error(`HTTP ${res.status}`);
                 }
                 data = await res.json();
             } catch (err) {
+                if (controller.signal.aborted) return; // заменён запросом нового месяца
                 console.error("calendar load failed:", err);
                 grid.innerHTML = `<p class="error">Не удалось загрузить календарь</p>`;
                 return;

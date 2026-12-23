@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
+	"github.com/handsome-red/vacation-calculation/internal/domain/date"
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
 	"github.com/handsome-red/vacation-calculation/internal/domain/user"
 )
@@ -80,7 +83,22 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) (*Result, error) {
 		return nil, fmt.Errorf("invalid workday duration: %w", err)
 	}
 
-	isInvalid := cmd.IsInvalid
+	// Декрет (отпуск по уходу за ребёнком): при установке флага обязательна дата начала.
+	var maternityStart *time.Time
+	if cmd.InMaternity {
+		ms, err := date.ParseDate(strings.TrimSpace(cmd.MaternityDate))
+		if err != nil {
+			return nil, fmt.Errorf("укажите корректную дату начала декрета")
+		}
+		if ms.Time().Before(hiredAt.Time()) {
+			return nil, fmt.Errorf("дата начала декрета не может быть раньше даты приёма на работу")
+		}
+		if ms.Time().After(time.Now().UTC()) {
+			return nil, fmt.Errorf("дата начала декрета не может быть в будущем")
+		}
+		t := ms.Time()
+		maternityStart = &t
+	}
 
 	// Валидируем пароль и хешируем
 	hashedPassword, err := h.hasher.HashPassword(ctx, cmd.Password)
@@ -110,7 +128,8 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) (*Result, error) {
 		district,
 		workdayDuration,
 		email,
-		isInvalid,
+		cmd.InMaternity,
+		maternityStart,
 		password,
 	)
 

@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -25,10 +26,13 @@ type userRow struct {
 	WorkdayDuration int    `db:"workday_duration"`
 	Email           string `db:"email"`
 	IsInvalid       int    `db:"is_invalid"`
-	Superadmin      int    `db:"superadmin"`
-	Password        string `db:"password"`
-	CreatedAt       string `db:"created_at"`
-	UpdatedAt       string `db:"updated_at"`
+	InMaternity     int    `db:"in_maternity"`
+	// MaternityStartDate — дата начала декрета (YYYY-MM-DD); NULL — дата не указана.
+	MaternityStartDate sql.NullString `db:"maternity_start_date"`
+	Superadmin         int            `db:"superadmin"`
+	Password           string         `db:"password"`
+	CreatedAt          string         `db:"created_at"`
+	UpdatedAt          string         `db:"updated_at"`
 }
 
 func (r *userRow) toDomain() (*user.User, error) {
@@ -71,6 +75,16 @@ func (r *userRow) toDomain() (*user.User, error) {
 		return nil, fmt.Errorf("invalid workday_duration: %w", err)
 	}
 
+	var maternityStart *time.Time
+	if r.MaternityStartDate.Valid && r.MaternityStartDate.String != "" {
+		t, err := time.Parse(time.DateOnly, r.MaternityStartDate.String)
+		if err != nil {
+			return nil, fmt.Errorf("invalid maternity_start_date: %w", err)
+		}
+		t = t.UTC()
+		maternityStart = &t
+	}
+
 	createdAt, err := parseSQLiteTime(r.CreatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("invalid created_at: %w", err)
@@ -103,6 +117,8 @@ func (r *userRow) toDomain() (*user.User, error) {
 		District:        district,
 		WorkdayDuration: workdayDuration,
 		IsInvalid:       r.IsInvalid != 0,
+		InMaternity:     r.InMaternity != 0,
+		MaternityStart:  maternityStart,
 		Superadmin:      r.Superadmin == 1,
 		CreatedAt:       createdAt,
 		UpdatedAt:       updatedAt,

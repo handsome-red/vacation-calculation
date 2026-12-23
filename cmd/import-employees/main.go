@@ -284,10 +284,15 @@ func (i *importer) update(ctx context.Context, u *user.User, e employeeJSON) err
 			return err
 		}
 	}
+	var maternityStartPtr *time.Time
+	if t, ok := u.MaternityStartDate(); ok {
+		maternityStartPtr = &t
+	}
 	if err := u.UpdateProfile(user.Profile{
 		LastName: e.LastName, FirstName: e.FirstName, MiddleName: e.MiddleName, BirthDate: birth,
 		Position: position, HiredAt: hired, ExperienceDays: e.Experience, Department: department,
-		District: district, WorkdayDuration: workday, Email: email, InMarernity: u.IsInvalid(),
+		District: district, WorkdayDuration: workday, Email: email,
+		InMaternity: u.IsInMaternity(), MaternityStart: maternityStartPtr,
 	}); err != nil {
 		return err
 	}

@@ -66,48 +66,25 @@ func (r *shiftRepository) ListByUser(ctx context.Context, userID user.UserID) ([
 }
 
 func (r *shiftRepository) Save(ctx context.Context, userID user.UserID, shift vacation.Shift) error {
+	// В таблице shifts дата окончания обязательна (NOT NULL): открытых периодов
+	// в системе нет — состояние декрета хранится в users, а не сдвигами.
+	if shift.To.IsZero() {
+		return fmt.Errorf("shiftRepository.Save: пустая дата окончания периода")
+	}
+
 	const q = `
 		INSERT INTO shifts (user_id, kind, date_from, date_to)
 		VALUES (?, ?, ?, ?)
 	`
 
-	var dateTo sql.NullString
-	if !shift.To.IsZero() {
-		dateTo = sql.NullString{String: shift.To.Format(time.DateOnly), Valid: true}
-	}
-
 	_, err := r.db.ExecContext(ctx, q,
 		userID.String(),
 		string(shift.Kind),
 		shift.From.Format(time.DateOnly),
-		dateTo,
+		shift.To.Format(time.DateOnly),
 	)
 	if err != nil {
 		return fmt.Errorf("shiftRepository.Save: %w", err)
 	}
 	return nil
 }
-
-// В SQLite-репозитории:
-func (r *shiftRepository) CloseActiveMaternity(ctx context.Context, userID user.UserID, returnDate time.Time) error {
-	// Последний день декрета = день перед выходом на работу
-	lastLeaveDay := returnDate.AddDate(0, 0, -1).Format("2006-01-02")
-	retStr := returnDate.Format("2006-01-02")
-
-	res, err := r.db.ExecContext(ctx, `
-		UPDATE shifts
-		SET date_to = ?
-		WHERE user_id = ?
-		  AND kind = 'parental_leave'
-		  AND date_from < ?
-		  AND (date_to IS NULL OR date_to >= ?)
-	`, lastLeaveDay, userID.String(), retStr, retStr)
-	if err != nil {
-		return err
-	}
-	if rows, _ := res.RowsAffected(); rows == 0 {
-		return fmt.Errorf("активный декрет на дату %s не найден", retStr)
-	}
-	return nil
-}
-

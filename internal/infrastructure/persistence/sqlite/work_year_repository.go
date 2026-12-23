@@ -65,6 +65,24 @@ func (r *workYearRepository) Add(ctx context.Context, userID user.UserID, years 
 	return tx.Commit()
 }
 
+// UpsertManual сохраняет год с границами, заданными администратором (manual = 1):
+// новый конец текущего рабочего года при выходе из декрета. Уже сохранённый
+// номер года перезаписывается.
+func (r *workYearRepository) UpsertManual(ctx context.Context, userID user.UserID, y vacation.WorkYear) error {
+	const q = `
+		INSERT INTO work_years (user_id, number, start_date, end_date, manual)
+		VALUES (?, ?, ?, ?, 1)
+		ON CONFLICT (user_id, number) DO UPDATE SET
+			start_date = EXCLUDED.start_date,
+			end_date   = EXCLUDED.end_date,
+			manual     = 1
+	`
+	if _, err := r.db.ExecContext(ctx, q, userID.String(), y.Number, y.Start.ISO(), y.End.ISO()); err != nil {
+		return fmt.Errorf("upsert work year: %w", err)
+	}
+	return nil
+}
+
 func (r *workYearRepository) Apply(
 	ctx context.Context,
 	userID user.UserID,

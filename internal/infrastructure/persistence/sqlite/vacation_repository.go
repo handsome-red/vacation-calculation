@@ -28,30 +28,28 @@ func NewVacationRepository(db *sqlx.DB) *vacationRepository {
 	}
 }
 
-func (r *vacationRepository) Save(ctx context.Context, v *vacation.Vacation) error {
-	const q = `
-		INSERT INTO vacations (
-			id, user_id, start_date, end_date, kind,
-			work_year_start, work_year_end,
-			status, created_at, updated_at
-		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?,
-				strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
-				strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-		ON CONFLICT (id) DO UPDATE SET
-			user_id          = EXCLUDED.user_id,
-			start_date       = EXCLUDED.start_date,
-			end_date         = EXCLUDED.end_date,
-			kind             = EXCLUDED.kind,
-			work_year_start  = EXCLUDED.work_year_start,
-			work_year_end    = EXCLUDED.work_year_end,
-			status           = EXCLUDED.status,
-			updated_at       = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-	`
+const saveVacationQuery = `
+	INSERT INTO vacations (
+		id, user_id, start_date, end_date, kind,
+		work_year_start, work_year_end,
+		status, created_at, updated_at
+	)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?,
+			strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+			strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+	ON CONFLICT (id) DO UPDATE SET
+		user_id          = EXCLUDED.user_id,
+		start_date       = EXCLUDED.start_date,
+		end_date         = EXCLUDED.end_date,
+		kind             = EXCLUDED.kind,
+		work_year_start  = EXCLUDED.work_year_start,
+		work_year_end    = EXCLUDED.work_year_end,
+		status           = EXCLUDED.status,
+		updated_at       = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+`
 
-	_, err := r.db.ExecContext(
-		ctx,
-		q,
+func saveVacationArgs(v *vacation.Vacation) []any {
+	return []any{
 		v.ID().String(),
 		v.UserID().String(),
 		v.StartDate().ISO(),
@@ -60,12 +58,39 @@ func (r *vacationRepository) Save(ctx context.Context, v *vacation.Vacation) err
 		v.WorkYearStart().ISO(),
 		v.WorkYearEnd().ISO(),
 		v.Status().ISO(),
-	)
-	if err != nil {
+	}
+}
+
+func (r *vacationRepository) Save(ctx context.Context, v *vacation.Vacation) error {
+	if _, err := r.db.ExecContext(ctx, saveVacationQuery, saveVacationArgs(v)...); err != nil {
 		return fmt.Errorf("save vacation: %w", err)
 	}
 
 	return nil
+}
+
+// SaveAll сохраняет куски распределения одной транзакцией: либо все, либо ни
+// одной. Все запросы идут строго через tx: единое соединение пула сделало бы
+// запрос через *sql.DB внутри транзакции самозаблокировкой. Одна транзакция
+// вместо N автокоммитов держит блокировку записи один раз и делает заявку
+// атомарной при сбое посреди сохранения.
+func (r *vacationRepository) SaveAll(ctx context.Context, vacations []*vacation.Vacation) error {
+	if len(vacations) == 0 {
+		return nil
+	}
+
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin save vacations: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, v := range vacations {
+		if _, err := tx.ExecContext(ctx, saveVacationQuery, saveVacationArgs(v)...); err != nil {
+			return fmt.Errorf("save vacation %s: %w", v.ID().String(), err)
+		}
+	}
+	return tx.Commit()
 }
 
 func nullableID(id *vacation.VacationID) sql.NullString {

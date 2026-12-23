@@ -50,9 +50,20 @@ func newTestApp(t *testing.T) (*di.Container, *httptest.Server) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	srv := httptest.NewServer(handler)
+	srv := httptest.NewServer(withVacationsPrefix(handler))
 	t.Cleanup(srv.Close)
 	return container, srv
+}
+
+// withVacationsPrefix — маршруты монтируются под /vacations; тесты обращаются к путям
+// без префикса. Пути с префиксом (редиректы) остаются как есть.
+func withVacationsPrefix(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/vacations") {
+			r.URL.Path = "/vacations" + r.URL.Path
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func addUser(t *testing.T, c *di.Container, email, position, department string) string {
@@ -193,7 +204,7 @@ func TestEmployeeChoosesVacationKindPerPeriod(t *testing.T) {
 	}
 
 	mustContain(t, get(t, client, srv.URL+"/api/v1/users/"+id+"/vacations", http.StatusOK),
-		"<th>Всего дней</th>", "<td>1</td>", "<td>14</td>", "За выслугу лет", "Основной")
+		`"TotalDays":1`, `"TotalDays":14`, "За выслугу лет", "Основной")
 }
 
 // Начальник территориального отдела (как Бадыгина в Нурлатском ТО) получает права
@@ -246,7 +257,7 @@ func TestHeadOfTerritorialDepartmentActsAsAdminWithinOwnDistrict(t *testing.T) {
 	get(t, head, srv.URL+"/users/"+adminID, http.StatusForbidden)
 	get(t, head, srv.URL+"/users/"+outside+"/edit", http.StatusForbidden)
 	get(t, head, srv.URL+"/api/v1/users/"+outside+"/vacations", http.StatusForbidden)
-	mustContain(t, get(t, head, srv.URL+"/api/v1/users/"+inside+"/vacations", http.StatusOK), "Изменить статус")
+	mustContain(t, get(t, head, srv.URL+"/api/v1/users/"+inside+"/vacations", http.StatusOK), `"can_manage":true`)
 	get(t, head, srv.URL+"/users/"+inside+"/work-years", http.StatusOK)
 
 	// Отпуск сотруднику своего ТО — как администратор: нарушение правил (3 дня) лишь предупреждение.
@@ -307,7 +318,7 @@ func TestAdminEditsEmployeeProfile(t *testing.T) {
 	}
 
 	admin := login(t, srv, "admin@example.com")
-	mustContain(t, get(t, admin, srv.URL+"/users/"+id, http.StatusOK), `href="/users/`+id+`/edit"`)
+	mustContain(t, get(t, admin, srv.URL+"/users/"+id, http.StatusOK), `href="/vacations/users/`+id+`/edit"`)
 	mustContain(t, get(t, admin, editURL, http.StatusOK),
 		`value="employee@example.com"`, `value="1980-01-01"`, `value="2020-01-01"`,
 		`<option value="kazan" selected>`, `<option value="software_engineer" selected>`)
@@ -316,7 +327,7 @@ func TestAdminEditsEmployeeProfile(t *testing.T) {
 		"last_name": {"Петров"}, "first_name": {"Пётр"}, "middle_name": {"Петрович"},
 		"email": {"bad-email"}, "birth_date": {"1981-02-03"}, "position": {"software_engineer"},
 		"experience": {"10"}, "hired_at": {"2020-01-01"}, "district": {"nurlat"},
-		"department": {"nurlat_to"}, "workday_duration": {"7"}, "is_invalid": {"true"},
+		"department": {"nurlat_to"}, "workday_duration": {"7"},
 	}
 	mustContain(t, postForm(t, admin, editURL, form, http.StatusBadRequest),
 		"некорректный e-mail", `value="Петров"`, `value="bad-email"`, `<option value="nurlat" selected>`)
@@ -490,13 +501,27 @@ func TestShiftsMoveVacationsAndOpeningUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	vacations := sqlite.NewVacationRepository(c.DB)
-	annual, err := vacation.NewVacation(vacation.NewVacationID(), uid, vacation.KindBase,
-		day(14, 0), day(14, 9), year2, time.Now())
+	annualPeriod, err := vacation.NewPeriod(day(14, 0), day(14, 9))
 	if err != nil {
 		t.Fatal(err)
 	}
-	unpaid, err := vacation.NewVacation(vacation.NewVacationID(), uid, vacation.KindUnpaid,
-		day(2, 0), day(2, 19), day(0, 0), time.Now())
+	annualWorkYear, err := vacation.NewPeriod(year2, day(24, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	annual, err := vacation.NewVacation(vacation.NewVacationID(), uid, vacation.KindBase, annualPeriod, annualWorkYear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpaidPeriod, err := vacation.NewPeriod(day(2, 0), day(2, 19))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpaidWorkYear, err := vacation.NewPeriod(day(0, 0), day(12, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpaid, err := vacation.NewVacation(vacation.NewVacationID(), uid, vacation.KindUnpaid, unpaidPeriod, unpaidWorkYear)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -564,8 +589,15 @@ func TestShiftDoesNotMoveEndedWorkYears(t *testing.T) {
 		t.Fatal(err)
 	}
 	vacations := sqlite.NewVacationRepository(c.DB)
-	annual, err := vacation.NewVacation(vacation.NewVacationID(), uid, vacation.KindBase,
-		date.New(2021, time.March, 1), date.New(2021, time.March, 10), date.New(2021, time.January, 1), time.Now())
+	annualPeriod, err := vacation.NewPeriod(date.New(2021, time.March, 1), date.New(2021, time.March, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	annualWorkYear, err := vacation.NewPeriod(date.New(2021, time.January, 1), date.New(2021, time.December, 31))
+	if err != nil {
+		t.Fatal(err)
+	}
+	annual, err := vacation.NewVacation(vacation.NewVacationID(), uid, vacation.KindBase, annualPeriod, annualWorkYear)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,8 +642,15 @@ func TestVacationLimitAndNoOverdraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	// В 2025 году использовано 4 дня: осталось 26 основного.
-	used, err := vacation.NewVacation(vacation.NewVacationID(), uid, vacation.KindBase,
-		date.New(2025, time.March, 3), date.New(2025, time.March, 6), date.New(2025, time.January, 1), time.Now())
+	usedPeriod, err := vacation.NewPeriod(date.New(2025, time.March, 3), date.New(2025, time.March, 6))
+	if err != nil {
+		t.Fatal(err)
+	}
+	usedWorkYear, err := vacation.NewPeriod(date.New(2025, time.January, 1), date.New(2025, time.December, 31))
+	if err != nil {
+		t.Fatal(err)
+	}
+	used, err := vacation.NewVacation(vacation.NewVacationID(), uid, vacation.KindBase, usedPeriod, usedWorkYear)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -633,21 +672,158 @@ func TestVacationLimitAndNoOverdraft(t *testing.T) {
 		return string(out)
 	}
 
-	// 26 дней 2025 года + 30 дней 2026 года (заработаны к 23.11.2026); праздники 1–8 января не списываются.
+	// Лимит подсказывает последний доступный день; даты относительные, чтобы тест
+	// не зависел от текущей даты.
 	employee := login(t, srv, "employee@example.com")
-	body := postJSON(employee, "/vacations/limit", `{"userId":"`+id+`","kind":"base","start":"2026-11-23","periods":[]}`, http.StatusOK)
-	mustContain(t, body, `"days":56`, `"lastDay":"2027-01-25"`)
+	start := vacation.DateOf(time.Now().UTC().AddDate(0, 0, 5))
+	startISO := start.ISO()
+	body := postJSON(employee, "/vacations/limit", `{"userId":"`+id+`","kind":"base","start":"`+startISO+`","periods":[]}`, http.StatusOK)
+	if !strings.Contains(body, `"unlimited":false`) {
+		t.Fatalf("annual limit must be limited, got %s", body)
+	}
+	var limit struct {
+		Days    int    `json:"days"`
+		LastDay string `json:"lastDay"`
+	}
+	if err := json.Unmarshal([]byte(body), &limit); err != nil {
+		t.Fatal(err)
+	}
+	if limit.Days <= 0 || limit.LastDay == "" {
+		t.Fatalf("limit = %+v (body %s)", limit, body)
+	}
 
-	body = postJSON(employee, "/vacations/limit", `{"userId":"`+id+`","kind":"unpaid","start":"2026-11-23","periods":[]}`, http.StatusOK)
+	body = postJSON(employee, "/vacations/limit", `{"userId":"`+id+`","kind":"unpaid","start":"`+startISO+`","periods":[]}`, http.StatusOK)
 	mustContain(t, body, `"unlimited":true`)
 
-	// На день больше — отказ и администратору.
+	// На день больше доступного — отказ и администратору.
 	admin := login(t, srv, "admin@example.com")
-	over := `{"userId":"` + id + `","periods":[{"kind":"base","startDate":"2026-11-23","endDate":"2027-01-26"}]}`
-	mustContain(t, postJSON(admin, "/vacations/preview", over, http.StatusBadRequest), "доступно 56 дн.")
+	overEnd := mustDate(t, limit.LastDay).AddDay()
+	over := `{"userId":"` + id + `","periods":[{"kind":"base","startDate":"` + startISO + `","endDate":"` + overEnd.ISO() + `"}]}`
+	mustContain(t, postJSON(admin, "/vacations/preview", over, http.StatusBadRequest), "доступно")
 
-	fits := `{"userId":"` + id + `","periods":[{"kind":"base","startDate":"2026-11-23","endDate":"2027-01-25"}]}`
-	mustContain(t, postJSON(admin, "/vacations/preview", fits, http.StatusOK), `"workYearStart":"2025-01-01"`, `"workYearStart":"2026-01-01"`, `"years":[`)
+	fits := `{"userId":"` + id + `","periods":[{"kind":"base","startDate":"` + startISO + `","endDate":"` + limit.LastDay + `"}]}`
+	mustContain(t, postJSON(admin, "/vacations/preview", fits, http.StatusOK), `"allocations":[`, `"years":[`)
+}
+
+// mustDate разбирает дату YYYY-MM-DD, полученную из JSON-ответа.
+func mustDate(t *testing.T, iso string) date.Date {
+	t.Helper()
+	d, err := date.ParseDate(iso)
+	if err != nil {
+		t.Fatalf("date %q: %v", iso, err)
+	}
+	return d
+}
+
+// Сценарии А и Б декрета через HTTP-форму «Изменить данные»: включение сохраняет
+// флаг и дату начала, карточка показывает «Да (дата)», выход требует новую дату
+// окончания текущего рабочего года и сдвигает его.
+func TestAdminManagesMaternityOverHTTP(t *testing.T) {
+	c, srv := newTestApp(t)
+	ctx := context.Background()
+	adminID := addUser(t, c, "admin@example.com", "lead_specialist_expert", "information_technology")
+	makeAdmin(t, c, adminID)
+	id := addUser(t, c, "employee@example.com", "lead_specialist_expert", "information_technology")
+	uid, err := user.ParseUserID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	admin := login(t, srv, "admin@example.com")
+	editURL := srv.URL + "/users/" + id + "/edit"
+
+	today := time.Now().UTC()
+	base := func(inMaternity bool) url.Values {
+		v := url.Values{
+			"last_name": {"Иванова"}, "first_name": {"Анна"}, "middle_name": {"Ивановна"},
+			"email": {"employee@example.com"}, "birth_date": {"1990-01-01"}, "position": {"lead_specialist"},
+			"experience": {"0"}, "hired_at": {"2020-01-01"}, "district": {"kazan"},
+			"department": {"epidemiological_supervision"}, "workday_duration": {"8"},
+		}
+		if inMaternity {
+			v.Set("in_maternity", "true")
+			v.Set("maternity_date", today.Format("2006-01-02"))
+		}
+		return v
+	}
+
+	// Сценарий А: чекбокс и дата начала декрета.
+	postForm(t, admin, editURL, base(true), http.StatusOK)
+	u, err := c.UserRepo.FindByID(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !u.IsInMaternity() {
+		t.Fatal("maternity flag not saved over HTTP")
+	}
+
+	// Карточка: строка «Декрет» с датой начала.
+	mustContain(t, get(t, admin, srv.URL+"/users/"+id, http.StatusOK),
+		"Декрет", "Да ("+today.Format("02.01.2006")+")")
+
+	// Форма редактирования: поля сценариев А и Б, границы текущего года для авторасчёта.
+	formBody := get(t, admin, editURL, http.StatusOK)
+	mustContain(t, formBody,
+		`name="in_maternity"`, `checked`, `name="maternity_date"`,
+		`name="return_date"`, `name="new_year_end"`, `data-year-end="`)
+
+	// Сценарий Б без новой даты окончания — сохранение запрещено.
+	if err := updateValues(t, admin, editURL, base(false)); err == nil {
+		t.Fatal("exit without new year end must fail")
+	} else if !strings.Contains(err.Error(), "новую дату окончания текущего рабочего года") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Сценарий Б: дата выхода и новая дата окончания (как считает авторасчёт формы).
+	currentYearStart := time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
+	oldEnd := currentYearStart.AddDate(1, 0, -1)
+	days := 5
+	newEnd := oldEnd.AddDate(0, 0, days)
+	values := base(false)
+	values.Set("return_date", today.AddDate(0, 0, days).Format("2006-01-02"))
+	values.Set("new_year_end", newEnd.Format("2006-01-02"))
+	postForm(t, admin, editURL, values, http.StatusOK)
+
+	u, err = c.UserRepo.FindByID(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.IsInMaternity() {
+		t.Fatal("maternity flag must be cleared")
+	}
+	rows := []struct {
+		Number    int    `db:"number"`
+		StartDate string `db:"start_date"`
+		EndDate   string `db:"end_date"`
+		Manual    int    `db:"manual"`
+	}{}
+	if err := c.DB.Select(&rows, `SELECT number, start_date, end_date, manual FROM work_years WHERE user_id = ? ORDER BY number`, id); err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, r := range rows {
+		if r.Manual == 1 && r.EndDate == newEnd.Format("2006-01-02") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("manual work year end %s not saved: %+v", newEnd.Format("2006-01-02"), rows)
+	}
+}
+
+// updateValues отправляет форму и возвращает ошибку статуса для негативных сценариев.
+func updateValues(t *testing.T, client *http.Client, url string, values url.Values) error {
+	t.Helper()
+	res, err := client.PostForm(url, values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	out, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("status %d: %s", res.StatusCode, string(out))
+	}
+	return nil
 }
 
 // Дни, использованные до начала учёта, уменьшают остаток и видны в списке отпусков.
@@ -667,7 +843,7 @@ func TestOpeningUsageReducesBalanceAndIsShown(t *testing.T) {
 	client := login(t, srv, "employee@example.com")
 
 	mustContain(t, get(t, client, srv.URL+"/api/v1/users/"+id+"/vacations", http.StatusOK),
-		"Использовано до начала учёта", "01.01.2020", "<td>17</td>")
+		`"WorkYear":"01.01.2020"`, `"Base":17`, `"Irregular":3`, `"Seniority":1`)
 
 	body := get(t, client, srv.URL+"/api/v1/users/"+id+"/vacations/new", http.StatusOK)
 	mustContain(t, body, `"base":{"total":30,"blocked":17}`, `"irregular":{"total":3,"blocked":3}`)

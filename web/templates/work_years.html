@@ -33,7 +33,7 @@
                 <td><input type="date" name="start" form="year-{{.Number}}" value="{{.Start}}" aria-label="Начало года {{.Number}}" required {{if eq .Number 1}}readonly{{end}}></td>
                 <td><input type="date" name="end" form="year-{{.Number}}" value="{{.End}}" aria-label="Конец года {{.Number}}" required></td>
                 <td>{{.Days}}</td>
-                <td>{{if .Manual}}вручную{{else if .Stored}}сохранены{{else}}расчёт{{end}}</td>
+                <td>{{if .Suspended}}приостановлен (декрет){{else if .Manual}}вручную{{else if .Stored}}сохранены{{else}}расчёт{{end}}</td>
                 <td>
                     <form id="year-{{.Number}}" method="POST" action="/vacations/users/{{$.UserID}}/work-years/{{.Number}}">
                         <button type="submit" class="btn">Сохранить</button>

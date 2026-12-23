@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
 	"github.com/handsome-red/vacation-calculation/internal/domain/user"
@@ -27,7 +28,8 @@ const userColumns = `
 	u.birth_date, u.position, u.hired_at, u.experience,
 	u.department_code, dep.title AS department_title,
 	u.district_code,   dis.title AS district_title,
-	u.workday_duration, u.email, u.is_invalid, u.password, u.superadmin,
+	u.workday_duration, u.email, u.is_invalid, u.in_maternity, u.maternity_start_date,
+	u.password, u.superadmin,
 	u.created_at, u.updated_at
 `
 
@@ -48,9 +50,10 @@ func (ur *userRepository) Save(ctx context.Context, u *user.User) error {
 			birth_date, position, hired_at,
 			experience,
 			department_code, district_code,
-			email, is_invalid, password, workday_duration, superadmin
+			email, is_invalid, in_maternity, maternity_start_date,
+			password, workday_duration, superadmin
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			status           = EXCLUDED.status,
 			last_name        = EXCLUDED.last_name,
@@ -64,11 +67,20 @@ func (ur *userRepository) Save(ctx context.Context, u *user.User) error {
 			district_code    = EXCLUDED.district_code,
 			email            = EXCLUDED.email,
 			is_invalid       = EXCLUDED.is_invalid,
+			in_maternity     = EXCLUDED.in_maternity,
+			maternity_start_date = EXCLUDED.maternity_start_date,
 			password         = EXCLUDED.password,
 			workday_duration = EXCLUDED.workday_duration,
 			superadmin       = EXCLUDED.superadmin,
 			updated_at       = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 	`
+
+	// maternityStart — nil сохраняется как NULL: декрет без даты начала допускается
+	// только для сотрудников, перенесённых из прежнего состояния is_invalid.
+	var maternityStart any
+	if t, ok := u.MaternityStartDate(); ok {
+		maternityStart = t.Format(time.DateOnly)
+	}
 
 	_, err := ur.db.ExecContext(
 		ctx, query,
@@ -85,6 +97,8 @@ func (ur *userRepository) Save(ctx context.Context, u *user.User) error {
 		u.District().Code(),
 		u.Email().Value(),
 		boolToInt(u.IsInvalid()),
+		boolToInt(u.IsInMaternity()),
+		maternityStart,
 		u.Password().String(),
 		u.WorkdayDuration().Int(),
 		boolToInt(u.IsAdmin()),

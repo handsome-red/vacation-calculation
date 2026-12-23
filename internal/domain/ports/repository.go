@@ -74,11 +74,14 @@ type DepartmentRepository interface {
 type ShiftRepository interface {
 	ListByUser(ctx context.Context, userID user.UserID) ([]vacation.Shift, error)
 	Save(ctx context.Context, userID user.UserID, shift vacation.Shift) error
-	CloseActiveMaternity(ctx context.Context, userID user.UserID, returnDate time.Time) error
 }
 
 type VacationRepository interface {
 	Save(ctx context.Context, vacation *vacation.Vacation) error
+	// SaveAll сохраняет несколько записей одной транзакцией: либо все, либо ни одной.
+	// Все запросы внутри выполняются строго через tx, а не через пул, — иначе
+	// единое соединение пула самозаблокируется.
+	SaveAll(ctx context.Context, vacations []*vacation.Vacation) error
 	FindByID(ctx context.Context, userID user.UserID, id vacation.VacationID) (*vacation.Vacation, error)
 	FindByUserID(ctx context.Context, userID user.UserID) ([]*vacation.Vacation, error)
 	// FindApprovedEndingFrom — утверждённые отпуска всех сотрудников, не закончившиеся к from.
@@ -114,6 +117,10 @@ type WorkYearRepository interface {
 	ListByUser(ctx context.Context, userID user.UserID) ([]vacation.WorkYear, error)
 	// Add сохраняет следующие по номеру годы; уже сохранённые номера не меняются.
 	Add(ctx context.Context, userID user.UserID, years []vacation.WorkYear) error
+	// UpsertManual сохраняет год с границами, заданными администратором (manual = 1):
+	// новый конец текущего рабочего года при выходе из декрета. Уже сохранённый
+	// номер года перезаписывается.
+	UpsertManual(ctx context.Context, userID user.UserID, year vacation.WorkYear) error
 	// Apply одной транзакцией заменяет сохранённые годы и переносит отпуска и
 	// использованные дни на новые начала рабочих лет.
 	Apply(ctx context.Context, userID user.UserID, years []vacation.WorkYear, vacations []vacation.VacationWorkYear, opening []vacation.OpeningUsage) error

@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/handsome-red/vacation-calculation/internal/application/leavecalc"
+	"github.com/handsome-red/vacation-calculation/internal/domain/date"
 	"github.com/handsome-red/vacation-calculation/internal/domain/ports"
 	"github.com/handsome-red/vacation-calculation/internal/domain/user"
 	"github.com/handsome-red/vacation-calculation/internal/domain/vacation"
-	"github.com/handsome-red/vacation-calculation/internal/domain/date"
 )
 
 type Handler struct {
@@ -21,8 +22,7 @@ type Handler struct {
 	vacationRepo   ports.VacationRepository
 	openingRepo    ports.OpeningUsageRepository
 	workYearRepo   ports.WorkYearRepository
-	shiftRepo 		ports.ShiftRepository
-	leave     *leavecalc.Service
+	leave          *leavecalc.Service
 	hasher         ports.PasswordHasher
 }
 
@@ -33,8 +33,7 @@ func NewHandler(
 	vacationRepo ports.VacationRepository,
 	openingRepo ports.OpeningUsageRepository,
 	workYearRepo ports.WorkYearRepository,
-	shiftRepo 		ports.ShiftRepository,
-	leave     *leavecalc.Service,
+	leave *leavecalc.Service,
 	hasher ports.PasswordHasher,
 ) *Handler {
 	return &Handler{
@@ -45,13 +44,12 @@ func NewHandler(
 		openingRepo:    openingRepo,
 		workYearRepo:   workYearRepo,
 		hasher:         hasher,
-		shiftRepo:      shiftRepo,
 		leave:          leave,
 	}
 }
 
-func invalid(message string) error {
-	return fmt.Errorf("%w: %s", ErrInvalidInput, message)
+func invalid(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrInvalidInput, fmt.Sprintf(format, args...))
 }
 
 // Handle заменяет данные сотрудника. Дату приёма нельзя менять, пока есть действующие
@@ -139,9 +137,45 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) error {
 			}
 		}
 		if active > 0 {
-			return invalid(fmt.Sprintf(
-				"нельзя изменить дату приёма: у сотрудника %d действующих записей отпуска, привязанных к рабочим годам. Сначала отмените их", active))
+			return invalid("нельзя изменить дату приёма: у сотрудника %d действующих записей отпуска, привязанных к рабочим годам. Сначала отмените их", active)
 		}
+	}
+
+	// Декрет (отпуск по уходу за ребёнком): состояние хранится в данных сотрудника,
+	// история периодов не ведётся. Обрабатываем переходы состояния.
+	wasInMaternity := u.IsInMaternity()
+	maternityChanged := wasInMaternity != cmd.InMaternity
+	if hiredChanged && maternityChanged {
+		return invalid("нельзя одновременно менять дату приёма и состояние декрета: измените что-то одно")
+	}
+
+	// Целевая дата начала декрета для профиля.
+	var newMaternityStart *time.Time
+	switch {
+	case wasInMaternity && cmd.InMaternity:
+		// Сотрудник остаётся в декрете: сохранённая дата начала не меняется.
+		if ms, ok := u.MaternityStartDate(); ok {
+			t := ms
+			newMaternityStart = &t
+		}
+	case !wasInMaternity && cmd.InMaternity:
+		// Сценарий А: включение декрета.
+		ms, err := h.validateMaternityStart(ctx, u, cmd.MaternityDate)
+		if err != nil {
+			return err
+		}
+		newMaternityStart = &ms
+	}
+
+	// Сценарий Б: выход из декрета. Новый конец приостановленного рабочего года
+	// берём из расчёта «до» — пока состояние декрета ещё активно в памяти.
+	var exitYear vacation.WorkYear
+	if wasInMaternity && !cmd.InMaternity {
+		y, err := h.maternityExitYear(ctx, u, cmd)
+		if err != nil {
+			return err
+		}
+		exitYear = y
 	}
 
 	var newPassword *user.Password
@@ -169,13 +203,16 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) error {
 		District:        district,
 		WorkdayDuration: workday,
 		Email:           email,
-		InMarernity:     cmd.InMaternity,
+		InMaternity:     cmd.InMaternity,
+		MaternityStart:  newMaternityStart,
 	})
 	switch {
 	case errors.Is(err, user.ErrNameRequired):
 		return invalid("укажите фамилию, имя и отчество")
 	case errors.Is(err, user.ErrExperienceInvalid):
 		return invalid("стаж — целое неотрицательное число дней")
+	case errors.Is(err, user.ErrMaternityDateRequired):
+		return invalid("укажите дату начала декрета")
 	case err != nil:
 		return err
 	}
@@ -195,59 +232,130 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) error {
 		}
 	}
 
+	if maternityChanged {
+		if cmd.InMaternity {
+			// Сценарий А: включение декрета. Границы рабочих лет ограничиваются
+			// датой начала декрета «на лету», сохранённые годы не меняются.
+			// Общий стаж выслуги продолжает считаться до текущей даты.
+			if err := h.userRepo.Save(ctx, u); err != nil {
+				return fmt.Errorf("save user: %w", err)
+			}
+			return nil
+		}
+
+		// Сценарий Б: выход из декрета. Новый конец приостановленного рабочего года
+		// фиксируется в work_years (manual = 1), флаг декрета сбрасывается и дата
+		// начала очищается; отпуска и использованные дни перебиндиваются, расчёт
+		// рабочих лет возобновляется от новой сдвинутой даты.
+		err := h.leave.WithRebind(ctx, u.ID(), nil, func() error {
+			if err := h.workYearRepo.UpsertManual(ctx, u.ID(), exitYear); err != nil {
+				return fmt.Errorf("save work year end: %w", err)
+			}
+			return h.userRepo.Save(ctx, u)
+		})
+		if errors.Is(err, leavecalc.ErrRebind) {
+			return invalid("%s", err.Error())
+		}
+		if err != nil {
+			return fmt.Errorf("close maternity: %w", err)
+		}
+		return nil
+	}
+
 	if err := h.userRepo.Save(ctx, u); err != nil {
 		return fmt.Errorf("save user: %w", err)
 	}
+	return nil
+}
 
-	today := vacation.DateOf(time.Now().UTC()).Time()
-	shifts, err := h.shiftRepo.ListByUser(ctx, u.ID())
+// validateMaternityStart — дата начала декрета при включении: корректная, не раньше
+// даты приёма, не позже сегодня и внутри текущего рабочего года. Отпуска, начинающиеся
+// после текущего рабочего года, блокируются: их год при декрете не сгенерируется.
+func (h *Handler) validateMaternityStart(ctx context.Context, u *user.User, raw string) (time.Time, error) {
+	ms, err := date.ParseDate(strings.TrimSpace(raw))
 	if err != nil {
-		return fmt.Errorf("list shifts: %w", err)
+		return time.Time{}, invalid("укажите корректную дату начала декрета")
 	}
-	wasInMaternity := false
-	for _, s := range shifts {
-		if s.Kind == vacation.ShiftKindParentalLeave && (s.To.IsZero() || !s.To.Before(today)) {
-			wasInMaternity = true
+	if ms.Time().Before(u.HiredAt().Time()) {
+		return time.Time{}, invalid("дата начала декрета не может быть раньше даты приёма на работу")
+	}
+	today := vacation.DateOf(time.Now().UTC())
+	if ms.After(today) {
+		return time.Time{}, invalid("дата начала декрета не может быть в будущем")
+	}
+	snap, _, err := h.leave.LoadAll(ctx, u)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("load: %w", err)
+	}
+	if len(snap.Stats) == 0 {
+		return time.Time{}, fmt.Errorf("load: нет рабочих лет")
+	}
+	// Текущий рабочий год — тот, в который попадает сегодня (последний год
+	// расчёта может уходить в горизонт планирования на годы вперёд).
+	var current *vacation.YearStat
+	for i := range snap.Stats {
+		if !today.Time().Before(snap.Stats[i].From) && today.Time().Before(snap.Stats[i].To) {
+			current = &snap.Stats[i]
 			break
 		}
 	}
-
-	// Если состояние декрета изменилось — применяем через WithRebind
-	if wasInMaternity != cmd.InMaternity {
-		mDate, err := date.ParseDate(cmd.MaternityDate)
-		if err != nil {
-			return invalid("укажите корректную дату начала или окончания декрета")
+	if current != nil && ms.Time().Before(current.From) {
+		return time.Time{}, invalid("дата начала декрета должна попадать в текущий рабочий год (%s – %s)",
+			current.From.Format("02.01.2006"), current.To.AddDate(0, 0, -1).Format("02.01.2006"))
+	}
+	vacations, err := h.vacationRepo.FindByUserID(ctx, u.ID())
+	if err != nil {
+		return time.Time{}, fmt.Errorf("find vacations: %w", err)
+	}
+	for _, v := range vacations {
+		if current == nil {
+			break
 		}
-
-		if !wasInMaternity && cmd.InMaternity {
-			// Включение декрета (открытый период To = zero)
-			newShift := vacation.Shift{
-				Kind: vacation.ShiftKindParentalLeave,
-				From: mDate.Time(),
-			}
-			err := h.leave.WithRebind(ctx, u.ID(), []vacation.Shift{newShift}, func() error {
-				return h.shiftRepo.Save(ctx, u.ID(), newShift)
-			})
-			if err != nil {
-				if errors.Is(err, leavecalc.ErrShiftOverlap) || errors.Is(err, leavecalc.ErrRebind) {
-					return invalid(err.Error())
-				}
-				return fmt.Errorf("start maternity: %w", err)
-			}
-		} else {
-			// Выключение декрета (закрытие активного периода днём перед выходом)
-			err := h.leave.WithRebind(ctx, u.ID(), nil, func() error {
-				return h.shiftRepo.CloseActiveMaternity(ctx, u.ID(), mDate.Time())
-			})
-			if err != nil {
-				if errors.Is(err, leavecalc.ErrRebind) {
-					return invalid(err.Error())
-				}
-				return fmt.Errorf("close maternity: %w", err)
-			}
+		// Отпуск, начинающийся после текущего рабочего года, при декрете потеряет
+		// привязку: его год не сгенерируется, пока идёт отпуск по уходу.
+		if v != nil && v.Status().IsActive() && v.StartDate().Time().After(current.To) {
+			return time.Time{}, invalid("нельзя включить декрет: есть действующий отпуск с %s, привязанный к будущим рабочим годам. Сначала отмените его",
+				v.StartDate().Time().Format("02.01.2006"))
 		}
 	}
-	return nil
+	return ms.Time(), nil
+}
+
+// maternityExitYear — приостановленный декретом рабочий год с новым концом, заданным
+// администратором. Дата окончания обязательна и не может быть раньше начала года;
+// номер года — позиция в расчёте «до» (годы идут подряд с первого). Дата выхода
+// на работу необязательна: в форме она нужна только для авторасчёта.
+func (h *Handler) maternityExitYear(ctx context.Context, u *user.User, cmd Command) (vacation.WorkYear, error) {
+	if strings.TrimSpace(cmd.NewYearEnd) == "" {
+		return vacation.WorkYear{}, invalid("укажите новую дату окончания текущего рабочего года")
+	}
+	newEnd, err := date.ParseDate(cmd.NewYearEnd)
+	if err != nil {
+		return vacation.WorkYear{}, invalid("укажите корректную новую дату окончания текущего рабочего года")
+	}
+	if cmd.ReturnDate != "" {
+		if _, err := date.ParseDate(cmd.ReturnDate); err != nil {
+			return vacation.WorkYear{}, invalid("некорректная дата выхода на работу")
+		}
+	}
+	snap, _, err := h.leave.LoadAll(ctx, u) // u ещё в декрете: годы ограничены датой декрета
+	if err != nil {
+		return vacation.WorkYear{}, fmt.Errorf("load: %w", err)
+	}
+	if len(snap.Stats) == 0 {
+		return vacation.WorkYear{}, invalid("у сотрудника нет активного рабочего года")
+	}
+	last := snap.Stats[len(snap.Stats)-1]
+	if newEnd.Before(vacation.DateOf(last.From)) {
+		return vacation.WorkYear{}, invalid("новая дата окончания текущего рабочего года не может быть раньше его начала (%s)",
+			last.From.Format("02.01.2006"))
+	}
+	return vacation.WorkYear{
+		Number: len(snap.Stats),
+		Start:  vacation.DateOf(last.From),
+		End:    newEnd, // последний день года, включительно
+		Manual: true,
+	}, nil
 }
 
 // findDepartment — район/отдел из справочника: республиканский либо этого теротдела.

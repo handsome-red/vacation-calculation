@@ -34,9 +34,17 @@ func NewHandler(
 	}
 }
 
+// dbWriteTimeout ограничивает суммарное время оформления заявки (расчёт +
+// запись): при длительной блокировке БД заявка вернёт ошибку за десятки секунд,
+// а не будет висеть минуты, удерживая соединение пула.
+const dbWriteTimeout = 30 * time.Second
+
 // Handle проверяет заявку, распределяет дни по квотам рабочих годов и сохраняет
 // по одной записи отпуска на каждый кусок распределения.
 func (h *Handler) Handle(ctx context.Context, cmd Command, caller auth.Caller) (*Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, dbWriteTimeout)
+	defer cancel()
+
 	userID, res, err := h.plan(ctx, cmd, caller)
 	if err != nil {
 		return nil, err
@@ -51,7 +59,10 @@ func (h *Handler) Handle(ctx context.Context, cmd Command, caller auth.Caller) (
 			return nil, fmt.Errorf("%w: %v", vacation.ErrInvalidInput, err)
 		}
 
-		workYearPeriod, err := vacation.NewPeriod(a.WorkYearStart, a.WorkYearEnd)
+		// Границы рабочего года в базе — включительный последний день:
+		// a.WorkYearEnd — исключающая граница (первый день следующего года).
+		workYearLastDay := vacation.DateOf(a.WorkYearEnd.Time().AddDate(0, 0, -1))
+		workYearPeriod, err := vacation.NewPeriod(a.WorkYearStart, workYearLastDay)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", vacation.ErrInvalidInput, err)
 		}
@@ -72,10 +83,9 @@ func (h *Handler) Handle(ctx context.Context, cmd Command, caller auth.Caller) (
 		ids = append(ids, vacationID.String())
 	}
 
-	for _, v := range newVacations {
-		if err := h.vacationRepo.Save(ctx, v); err != nil {
-			return nil, fmt.Errorf("failed to save vacation: %w", err)
-		}
+	// Куски одной заявки сохраняются одной транзакцией: либо все, либо ни одной.
+	if err := h.vacationRepo.SaveAll(ctx, newVacations); err != nil {
+		return nil, fmt.Errorf("failed to save vacations: %w", err)
 	}
 
 	res.VacationIDs = ids

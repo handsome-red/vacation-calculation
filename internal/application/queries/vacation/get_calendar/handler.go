@@ -22,7 +22,7 @@ func NewHandler(
 }
 
 func (h *Handler) Handle(ctx context.Context, q Query) (*Result, error) {
-	if q.Year < 1900 || q.Year > 2200 {
+	if !calendar.ValidYear(q.Year) {
 		return nil, fmt.Errorf("invalid year: %d", q.Year)
 	}
 

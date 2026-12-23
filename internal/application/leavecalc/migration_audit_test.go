@@ -41,6 +41,11 @@ func TestMigrationBalances(t *testing.T) {
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		t.Skip("data/vacations.db не найден")
 	}
+	for _, p := range []string{lichPath, otpPath} {
+		if _, err := os.Stat(p); os.IsNotExist(err) {
+			t.Skipf("нет файла выгрузки %s", p)
+		}
+	}
 
 	ctx := context.Background()
 	container, err := di.NewContainer(ctx, config.Config{DatabasePath: dbPath}, nopLogger{})

@@ -41,8 +41,8 @@ func TestCarryoverWarnings(t *testing.T) {
 func TestLateUses(t *testing.T) {
 	uid := user.GenerateUserID()
 	stats := []YearStat{yearStat(2024, 30, 0, 0)} // срок 09.03.2026
-	inTime, _ := NewVacation(NewVacationID(), uid, KindBase, ymd(2026, time.February, 1), ymd(2026, time.February, 14), ymd(2024, time.March, 10), time.Now())
-	late, _ := NewVacation(NewVacationID(), uid, KindBase, ymd(2026, time.March, 1), ymd(2026, time.March, 14), ymd(2024, time.March, 10), time.Now())
+	inTime := newTestVacation(t, uid, KindBase, ymd(2026, time.February, 1), ymd(2026, time.February, 14), ymd(2024, time.March, 10))
+	late := newTestVacation(t, uid, KindBase, ymd(2026, time.March, 1), ymd(2026, time.March, 14), ymd(2024, time.March, 10))
 
 	got := LateUses([]*Vacation{inTime, late}, stats)
 	if len(got) != 1 || got[0].Start != ymd(2026, time.March, 1) || got[0].Deadline != ymd(2026, time.March, 9) {

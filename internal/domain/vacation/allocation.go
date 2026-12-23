@@ -119,7 +119,9 @@ func BuildBalances(
 			full[k] = n
 		}
 
-		if capEarned && at.Time().Before(s.To) {
+		// at внутри уже начавшегося рабочего года или год приостановлен декретом —
+		// ограничиваем заработанным (для приостановленного — заработанным к дате декрета).
+		if capEarned && (at.Time().Before(s.To) || s.Suspended) {
 			usedTotal := used.Base + used.Irregular + used.Seniority
 			info, err := calc.CurrentYear([]YearStat{s}, at.Time(), usedTotal)
 			if err != nil {
@@ -169,10 +171,12 @@ func BuildPlanningBalances(
 
 		// at внутри уже начавшегося рабочего года — ограничиваем заработанным.
 		// Для будущего года (From > today) действует полная норма.
+		// Приостановленный декретом год ограничивается заработанным к дате декрета,
+		// даже если его прежний конец уже прошёл: на выходе конец сдвинется.
 		if capCurrent &&
 			!s.From.After(today.Time()) &&
 			!at.Time().Before(s.From) &&
-			at.Time().Before(s.To) {
+			(at.Time().Before(s.To) || s.Suspended) {
 			usedTotal := used.Base + used.Irregular + used.Seniority
 			info, err := calc.CurrentYear([]YearStat{s}, at.Time(), usedTotal)
 			if err != nil {

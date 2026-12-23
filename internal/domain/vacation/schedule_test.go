@@ -11,7 +11,7 @@ import (
 func TestScheduleParts(t *testing.T) {
 	uid := user.GenerateUserID()
 	mk := func(from, to time.Time, kind Kind, approve bool) *Vacation {
-		v, _ := NewVacation(NewVacationID(), uid, kind, DateOf(from), DateOf(to), ymd(2026, time.March, 10), time.Now())
+		v := newTestVacation(t, uid, kind, DateOf(from), DateOf(to), ymd(2026, time.March, 10))
 		if approve {
 			_ = v.Approve(time.Now())
 		}

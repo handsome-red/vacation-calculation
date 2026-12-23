@@ -35,10 +35,10 @@ func TestAllocate_OldestYearFirstThenKindOrder(t *testing.T) {
 	}
 
 	want := []Allocation{
-		{Kind: KindBase, WorkYearStart: ymd(2024, time.March, 10), Start: ymd(2026, time.November, 9), End: ymd(2026, time.November, 10), Days: 2},
-		{Kind: KindIrregular, WorkYearStart: ymd(2024, time.March, 10), Start: ymd(2026, time.November, 11), End: ymd(2026, time.November, 11), Days: 1},
-		{Kind: KindSeniority, WorkYearStart: ymd(2024, time.March, 10), Start: ymd(2026, time.November, 12), End: ymd(2026, time.November, 12), Days: 1},
-		{Kind: KindBase, WorkYearStart: ymd(2025, time.March, 10), Start: ymd(2026, time.November, 13), End: ymd(2026, time.November, 15), Days: 3},
+		{Kind: KindBase, WorkYearStart: ymd(2024, time.March, 10), WorkYearEnd: ymd(2025, time.March, 10), Start: ymd(2026, time.November, 9), End: ymd(2026, time.November, 10), Days: 2},
+		{Kind: KindIrregular, WorkYearStart: ymd(2024, time.March, 10), WorkYearEnd: ymd(2025, time.March, 10), Start: ymd(2026, time.November, 11), End: ymd(2026, time.November, 11), Days: 1},
+		{Kind: KindSeniority, WorkYearStart: ymd(2024, time.March, 10), WorkYearEnd: ymd(2025, time.March, 10), Start: ymd(2026, time.November, 12), End: ymd(2026, time.November, 12), Days: 1},
+		{Kind: KindBase, WorkYearStart: ymd(2025, time.March, 10), WorkYearEnd: ymd(2026, time.March, 10), Start: ymd(2026, time.November, 13), End: ymd(2026, time.November, 15), Days: 3},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d allocations, want %d: %+v", len(got), len(want), got)
@@ -110,9 +110,9 @@ func TestAllocate_ChosenKindUsesOnlyItsQuota(t *testing.T) {
 		t.Fatalf("Allocate: %v", err)
 	}
 	want := []Allocation{
-		{Kind: KindSeniority, WorkYearStart: ymd(2025, time.March, 10), Start: ymd(2026, time.June, 1), End: ymd(2026, time.June, 5), Days: 5},
-		{Kind: KindIrregular, WorkYearStart: ymd(2024, time.March, 10), Start: ymd(2026, time.June, 6), End: ymd(2026, time.June, 6), Days: 1},
-		{Kind: KindIrregular, WorkYearStart: ymd(2025, time.March, 10), Start: ymd(2026, time.June, 7), End: ymd(2026, time.June, 7), Days: 1},
+		{Kind: KindSeniority, WorkYearStart: ymd(2025, time.March, 10), WorkYearEnd: ymd(2026, time.March, 10), Start: ymd(2026, time.June, 1), End: ymd(2026, time.June, 5), Days: 5},
+		{Kind: KindIrregular, WorkYearStart: ymd(2024, time.March, 10), WorkYearEnd: ymd(2025, time.March, 10), Start: ymd(2026, time.June, 6), End: ymd(2026, time.June, 6), Days: 1},
+		{Kind: KindIrregular, WorkYearStart: ymd(2025, time.March, 10), WorkYearEnd: ymd(2026, time.March, 10), Start: ymd(2026, time.June, 7), End: ymd(2026, time.June, 7), Days: 1},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -240,7 +240,7 @@ func TestBuildBalances_OpeningUsageReducesRemaining(t *testing.T) {
 func TestValidateCreation_CollectsAllViolationsButOverlapIsHard(t *testing.T) {
 	uid := user.GenerateUserID()
 	year := yearStat(2026, 30, 0, 0)
-	existing, _ := NewVacation(NewVacationID(), uid, KindBase, ymd(2026, time.June, 1), ymd(2026, time.June, 7), ymd(2026, time.March, 10), time.Now())
+	existing := newTestVacation(t, uid, KindBase, ymd(2026, time.June, 1), ymd(2026, time.June, 7), ymd(2026, time.March, 10))
 
 	// 3 дня (короче минимума) и вплотную к существующему отпуску (разрыв 2 дня)
 	violations, err := ValidateCreation([]CreationPeriod{{Start: ymd(2026, time.June, 10), End: ymd(2026, time.June, 12)}}, year, []*Vacation{existing}, Holidays{}, ymd(2026, time.January, 1))
@@ -260,7 +260,7 @@ func TestValidateCreation_CollectsAllViolationsButOverlapIsHard(t *testing.T) {
 func TestUsedDaysInYear_FutureVacationExcludesHolidays(t *testing.T) {
 	uid := user.GenerateUserID()
 	year := yearStat(2026, 30, 0, 0)
-	v, _ := NewVacation(NewVacationID(), uid, KindBase, ymd(2026, time.November, 2), ymd(2026, time.December, 2), ymd(2026, time.March, 10), time.Now())
+	v := newTestVacation(t, uid, KindBase, ymd(2026, time.November, 2), ymd(2026, time.December, 2), ymd(2026, time.March, 10))
 	today := ymd(2026, time.October, 29)
 
 	// праздники нужны до конца отпуска, а не только до сегодняшнего дня
@@ -278,8 +278,8 @@ func TestBuildBalances_CarryoverAndEarnedCap(t *testing.T) {
 	past := yearStat(2024, 30, 0, 1)
 	current := yearStat(2025, 30, 0, 1)
 
-	used, _ := NewVacation(NewVacationID(), uid, KindBase, ymd(2024, time.June, 1), ymd(2024, time.June, 14), ymd(2024, time.March, 10), time.Now())
-	cancelled, _ := NewVacation(NewVacationID(), uid, KindBase, ymd(2024, time.July, 1), ymd(2024, time.July, 14), ymd(2024, time.March, 10), time.Now())
+	used := newTestVacation(t, uid, KindBase, ymd(2024, time.June, 1), ymd(2024, time.June, 14), ymd(2024, time.March, 10))
+	cancelled := newTestVacation(t, uid, KindBase, ymd(2024, time.July, 1), ymd(2024, time.July, 14), ymd(2024, time.March, 10))
 	_ = cancelled.Reject(time.Now())
 
 	// 10.09.2025 — полгода текущего рабочего года: заработано 31/12*6 = 15.5 → 15 дн.

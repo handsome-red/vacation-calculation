@@ -50,8 +50,7 @@
             });
 
             if (!response.ok) {
-                const errText = await response.text();
-                throw new Error(errText || `Ошибка сервера: ${response.status}`);
+                throw new Error(await describeFailure(response));
             }
 
             // Перезагружаем список заявок (подтверждённая исчезнет, т.к. статус стал APPROVED)
@@ -61,6 +60,25 @@
             btn.disabled = false;
             btn.textContent = 'Подтвердить';
         }
+    }
+
+    // Текст ошибки для уведомления. Приложение отвечает простым текстом или JSON;
+    // HTML-страница вместо ответа — сбой шлюза/прокси или истёкшая сессия портала:
+    // сырое тело не показываем, оно уходит в консоль для диагностики.
+    async function describeFailure(response) {
+        const text = await response.text();
+        try {
+            const data = JSON.parse(text);
+            if (data && data.error) return String(data.error);
+        } catch (_) {
+            // тело не JSON — разбирается ниже
+        }
+        const trimmed = text.trim();
+        if (trimmed.startsWith('<')) {
+            console.error(`Подтверждение заявки: HTTP ${response.status}, ответ не из приложения`, text);
+            return `сервер вернул страницу вместо ответа (ошибка ${response.status}); возможно, сессия портала истекла — войдите заново и повторите`;
+        }
+        return trimmed || `ошибка сервера ${response.status}`;
     }
 
 

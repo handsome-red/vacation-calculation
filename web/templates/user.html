@@ -80,8 +80,8 @@
                             <td>{{.Email}}</td>
                         </tr>
                         <tr>
-                            <th>Инвалид</th>
-                            <td>{{if .IsInvalid}}Да{{else}}Нет{{end}}</td>
+                            <th>Декрет</th>
+                            <td>{{if .InMaternity}}Да{{if .MaternityStart}} ({{.MaternityStart}}){{end}}{{else}}Нет{{end}}</td>
                         </tr>
                         <tr>
                             <th>Общий стаж выслуги</th>
@@ -89,6 +89,15 @@
                         </tr>
                     </tbody>
                 </table>
+            </section>
+
+            <section class="card card--schedule" data-user-id="{{.UserID}}">
+                <div class="card-header">
+                    <h2>График отпусков</h2>
+                </div>
+                <div id="schedule-card-container">
+                    <p class="muted">Загрузка графика...</p>
+                </div>
             </section>
 
             <section class="card card--balance">
@@ -123,6 +132,12 @@
                             <th>Остаток</th>
                             <td>{{ printf "%.1f" .Current.Remaining }} дн.</td>
                         </tr>
+                        {{if gt .Current.Planned 0.0}}
+                        <tr>
+                            <th>Запланировано</th>
+                            <td title="Дни рабочего года, занятые отпусками (включая черновики) на даты позже {{.Current.Today}}, — авансом за ещё не отработанные месяцы">{{ printf "%.1f" .Current.Planned }} дн.</td>
+                        </tr>
+                        {{end}}
                         <tr>
                             <th>Не использовано за прошлые годы</th>
                             <td>{{ .Current.Carryover }} дн.</td>
@@ -188,6 +203,11 @@
                             </tr>
                             <tr class="row-details" id="details-{{$i}}" hidden>
                                 <td colspan="6">
+                                    {{if $y.Suspended}}
+                                    <p class="muted">Рабочий год приостановлен: с {{$y.SuspendedAt}} идёт отпуск по уходу за ребёнком.
+                                        Дни с этой даты не начисляются, следующего рабочего года нет. Новая дата окончания
+                                        года будет задана при выходе из декрета в карточке сотрудника.</p>
+                                    {{end}}
                                     {{if $y.Shifts}}
                                     <ul class="subinterval-list">
                                         {{range $y.Shifts}}
@@ -249,6 +269,7 @@
     let vacationsLoaded = false;
     let balanceLoaded = false;
     let scheduleLoaded = false;
+    let scheduleCardLoaded = false;
     let workYearsLoaded = false;
 
     async function loadSchedule() {
@@ -336,6 +357,79 @@
 
 
             scheduleLoaded = true;
+        } catch (err) {
+            container.innerHTML = `<p class="error">Не удалось загрузить график: ${err.message}</p>`;
+        }
+    }
+
+    // Карточка «График отпусков» справа от общей статистики.
+    async function loadScheduleCard() {
+        const section = document.querySelector('.card--schedule');
+        const container = document.getElementById('schedule-card-container');
+        if (!section || !container) return;
+
+        const userId = section.dataset.userId;
+        container.innerHTML = '<p class="muted">Загрузка графика...</p>';
+
+        try {
+            const response = await fetch(`/vacations/api/v1/users/${userId}/schedule`, {
+                headers: { 'Accept': 'application/json' }
+            });
+
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.error || `Ошибка сервера: ${response.status}`);
+            }
+
+            const schedule = data.schedule || {};
+            const list = schedule.vacations || [];
+
+            const kindLabels = {
+                base: 'Основной отпуск',
+                irregular: 'Ненормированный',
+                seniority: 'Выслуга лет'
+            };
+
+            // В одной записи графика могут быть разные виды отпусков — выводим каждый заполненный.
+            const entries = [];
+            list.forEach(v => {
+                ['base', 'irregular', 'seniority'].forEach(kind => {
+                    if (v[kind] > 0) {
+                        entries.push({
+                            label: kindLabels[kind],
+                            days: v[kind],
+                            dates: v[kind + '_date'] || '',
+                            workPeriod: v.work_period || ''
+                        });
+                    }
+                });
+            });
+
+            if (entries.length === 0) {
+                container.innerHTML = `<p class="muted">График на ${data.year || ''} год пока не сформирован</p>`;
+                scheduleCardLoaded = true;
+                return;
+            }
+
+            const itemsHtml = entries.map(e => `
+                <div class="schedule-card-item">
+                    <div class="schedule-card-item-head">
+                        <span>${e.label}</span>
+                        <span class="schedule-card-days">${e.days} дн.</span>
+                    </div>
+                    <div class="schedule-card-dates">${e.dates || '—'}</div>
+                    ${e.workPeriod ? `<div class="schedule-card-period">Рабочий период: ${e.workPeriod}</div>` : ''}
+                </div>
+            `).join('');
+
+            container.innerHTML = `
+                <p class="muted" style="margin-bottom: 12px;">
+                    Год графика: <strong>${data.year}</strong> · Статус: <strong>${schedule.status || '—'}</strong>
+                </p>
+                <div class="schedule-card-list">${itemsHtml}</div>
+            `;
+
+            scheduleCardLoaded = true;
         } catch (err) {
             container.innerHTML = `<p class="error">Не удалось загрузить график: ${err.message}</p>`;
         }
@@ -653,6 +747,8 @@
 
             // Вызываем вашу функцию загрузки (убедитесь, что имя совпадает: renderVacationsStub)
             await renderVacationsStub();
+            // Обновляем график отпусков справа от общей статистики
+            await loadScheduleCard();
         } catch (err) {
             alert(err.message);
             if (submitBtn) submitBtn.disabled = false;
@@ -714,8 +810,10 @@
             vacationsLoaded = false;
             balanceLoaded = false;
             scheduleLoaded = false;
+            scheduleCardLoaded = false;
 
             await renderVacationsStub();
+            await loadScheduleCard();
         } catch (err) {
             alert(`Не удалось сохранить статус: ${err.message}`);
             btn.disabled = false;
@@ -748,5 +846,7 @@
         });
     });
 
+    // График отпусков рядом с общей статистикой — загружаем сразу при открытии страницы
+    loadScheduleCard();
 </script>
 {{end}}

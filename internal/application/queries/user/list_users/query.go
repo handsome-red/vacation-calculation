@@ -62,7 +62,9 @@ type UserListItem struct {
 	DistrictTitle   string
 	WorkdayDuration int
 	Email           string
-	IsInvalid       bool
-	TotalExperience string
-	Role            string
+	InMaternity     bool
+	// MaternityStartDate — дата начала декрета (ДД.ММ.ГГГГ) или пустая строка.
+	MaternityStartDate string
+	TotalExperience    string
+	Role               string
 }
